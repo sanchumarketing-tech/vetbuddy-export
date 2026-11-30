@@ -112,7 +112,7 @@ begin
          string_agg(distinct nullif(t, ''), ', ') tests,
          (array_agg(remarks order by report_date desc) filter (where remarks is not null))[1] remarks
   from lab.reports, lateral unnest(string_to_array(coalesce(tests, ''), ', ')) t
-  where report_date >= d0
+  where report_date >= d0 and report_date < today   -- 30 Nov 2026: up to yesterday only
   group by client_id, pet_id;
 
   -- VetBuddy bills of those pets since the start date (sale_date index), and every client's latest phone/name
