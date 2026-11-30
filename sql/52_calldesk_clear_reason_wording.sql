@@ -1,0 +1,12 @@
+-- 30 Nov 2026 (applied live in calldesk.build_list, and today's list rows relabelled):
+-- clearer "purpose of calling" text, so agents know WHY the pet is due and WHAT to ask.
+--   Haircut due:  'Haircut due since 24 Nov - last haircut was on 10 Oct and no visit since. A haircut is recommended every 45 days.
+--                  Ask to book the next haircut.'   (regulars: 'Regular customer: usually comes for a haircut every 38 days (5 haircuts so far).')
+--                 due = last haircut + their own gap (regulars) or + 45 days (was always + 45)
+--   Bath due:     same, every 30 days (regulars: their own gap); due = last bath + gap
+--   Consultation: 'Follow-up after the consultation on 22 Nov - no visit since. Ask how the pet is doing now and whether the
+--                  treatment helped; offer a review visit if needed.'
+--   Deworming:    'Deworming due on 05 Dec - last deworming was on 05 Sep; deworming is needed every 3 months. Ask to book the deworming.'
+--   VetBuddy reminders: 'Bath due on 24 Nov (Regular Bathing- Long Coat) - reminder set in VetBuddy by the clinic. Ask to book it.'
+-- " - " (hyphen) is kept as the separator, so Follow-up labels still show only the short part ("Haircut due since 24 Nov").
+-- The live definition is exported to sql/live/calldesk.build_list.sql by the db-dump job.
