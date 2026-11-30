@@ -70,6 +70,8 @@
   .pill.b { background:var(--brand-soft); border-color:#b8ddd6; color:var(--brand); }
   .mute { color:var(--mute); font-size:12px; }
   .tests { max-width:300px; font-size:12.5px; }
+  .pill.abn { background:var(--red); border-color:var(--red); color:#fff; font-weight:700; letter-spacing:.04em; }
+  .abn-tests { color:var(--red); font-weight:600; margin-top:3px; }
   .empty { padding:40px; text-align:center; color:var(--mute); background:var(--card); border:1px dashed var(--line); border-radius:10px; }
   .warn { background:var(--amber-soft); border:1px solid #f1d39a; color:#7a4f00; padding:8px 12px; border-radius:8px; margin-bottom:10px; font-size:13px; }
   .ok { background:var(--green-soft); border:1px solid #b9e3c9; color:var(--green); padding:8px 12px; border-radius:8px; margin:10px 0; font-size:13px; }
@@ -264,7 +266,7 @@ function board() {
     </div>
     ${S.msg ? `<div class="${S.msg.err ? "err" : "ok"}">${esc(S.msg.err || S.msg.ok)}</div>` : ""}
     ${list.length ? `<div class="tw"><table>
-      <thead><tr><th>Phone</th><th>Pet / client</th><th class="hide-m">Unit</th><th>Abnormal report</th><th class="hide-m">Tests</th><th>Calls before today</th><th>Today (Runo)</th><th>Last note</th></tr></thead>
+      <thead><tr><th>Phone</th><th>Pet / client</th><th class="hide-m">Unit</th><th>Result</th><th>Report date</th><th>Calls before today</th><th>Today (Runo)</th><th>Last note</th></tr></thead>
       <tbody>${list.map(r => row(r, b.today, yday)).join("")}</tbody></table></div>`
     : `<div class="empty">${b.rows.length ? "Nothing here with these filters." : "No pets on the list."}</div>`}
     <div class="help">
@@ -291,10 +293,11 @@ function row(r, today, yday) {
     <td class="phone">${r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : `<span class="mute">no phone</span>`}</td>
     <td><b>${esc(title(r.pet_name))}</b><div class="mute">${esc(title(r.client_name) || "")} · ${esc(r.vb_key)}</div></td>
     <td class="hide-m">${esc(title(r.unit))}</td>
-    <td>${esc(fmtDate(r.last_report))} ${r.last_report === yday ? `<span class="pill new">yesterday</span>` : `<span class="mute">${daysSince(r.last_report, today)} days</span>`}
-        ${r.n_reports > 1 ? `<div class="mute">${r.n_reports} reports since ${esc(fmtDate(r.first_report))}</div>` : ""}
+    <td class="tests"><span class="pill abn">ABNORMAL</span>
+        <div class="abn-tests">${esc(r.tests || "test not named")}</div>
         ${r.remarks ? `<div class="mute">${esc(r.remarks)}</div>` : ""}</td>
-    <td class="tests hide-m">${esc(r.tests || "")}</td>
+    <td>${esc(fmtDate(r.last_report))} ${r.last_report === yday ? `<span class="pill new">yesterday</span>` : `<span class="mute">${daysSince(r.last_report, today)} days</span>`}
+        ${r.n_reports > 1 ? `<div class="mute">${r.n_reports} reports since ${esc(fmtDate(r.first_report))}</div>` : ""}</td>
     <td>${before}</td>
     <td>${todayCell}</td>
     <td>${noteCell}</td>
@@ -348,9 +351,9 @@ function wireBoard() {
 }
 function download(b) {
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => S.unit === "ALL" || r.unit === S.unit);
-  const head = ["Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Report date", "Reports", "Tests", "Calls before today", "Answered before", "Last call", "Last call by",
+  const head = ["Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
                 "Called today", "Today's calls", "Last note", "Call back / visit date", "Note", "Note by", "Note time"];
-  const lines = [head].concat(rows.map(r => [title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, r.last_report, r.n_reports, r.tests,
+  const lines = [head].concat(rows.map(r => [title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
     r.calls_before, r.answered_before, r.last_call_at || "", r.last_call_by || "", r.today.length ? "Yes" : "No",
     r.today.map(c => `${c.t} ${c.by} ${c.ok ? "answered" : "not answered"}`).join("; "),
     r.note ? r.note.outcome : "", r.note ? r.note.callback_date || "" : "", r.note ? r.note.note || "" : "", r.note ? r.note.by || "" : "", r.note ? fmtWhen(r.note.at, b.today) : ""]));
