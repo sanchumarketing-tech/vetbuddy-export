@@ -1,0 +1,7 @@
+-- 1 Dec 2026 (applied live): today's Call Desk list build failed with
+--   "operator does not exist: date + bigint" in calldesk.build_list (bath/haircut "regular customer" gap).
+-- (last - first) / (visit_count - 1) became bigint because the visit counts are bigint, and date + bigint is not allowed.
+-- Fix: every "(p.<bathing|haircut>_visit_count - 1)" in build_list is cast to int:
+--   ... / (p.bathing_visit_count - 1)::int   and   ... / (p.haircut_visit_count - 1)::int
+-- Applied by replacing the text in pg_get_functiondef('calldesk.build_list(date,boolean)') and re-creating the function;
+-- the 1 Dec list was then rebuilt (2,769 rows, 12 agents).
