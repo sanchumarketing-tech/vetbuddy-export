@@ -2,6 +2,7 @@
 // Look and content follow the "Sanchu Sales Team Backend" page (26 Nov 2026). Numbers come from cd_incentives.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { rpc } from "./supabase.js";
+import { FLAGS } from "./flags.js";
 
 // ------------------------------------------------------------------ helpers
 const N = (x) => Number(x || 0).toLocaleString("en-IN");
@@ -312,6 +313,7 @@ function useMonthData(month, ours) {
   useEffect(() => {
     let live = true;
     setD(null); setErr("");
+    if (!month) return;   // switched off (FLAGS): load nothing
     const get = (dept) => rpc("cd_incentives", { p_month: `${month}-01`, p_agent: -1, p_dept: dept });
     (async () => {
       const first = await get("Sharpshooting");
@@ -716,13 +718,13 @@ export function KpiPage({ types, Chip }) {
 // Team progress this cycle (cd_incentives, team by team) + today on the lists (cd_team) + 12-minute warnings (cd_agent_logs).
 export function LeadHome({ me, goPerf, goTeam, goLogs, ours }) {
   const month = salaryMonthISO();
-  const [d, err] = useMonthData(month, ours);
+  const [d, err] = useMonthData(FLAGS.teamProgress ? month : null, ours);
   const [today, setToday] = useState(null);
   const [warn, setWarn] = useState(null);
   useEffect(() => {
     const t = todayIST();
     rpc("cd_team", { p_day: t }).then(setToday).catch(() => setToday({ agents: [], unassigned: 0 }));
-    rpc("cd_agent_logs", { p_day: t }).then(setWarn).catch(() => setWarn({ rows: [], summary: [] }));
+    if (FLAGS.agentLogsTab) rpc("cd_agent_logs", { p_day: t }).then(setWarn).catch(() => setWarn({ rows: [], summary: [] }));
   }, []);
   const first = (me.name || "").split(/[\s.]+/)[0] || me.name;
   const ag = today ? today.agents.filter((a) => a.role === "agent" && a.calls) : [];
@@ -741,9 +743,10 @@ export function LeadHome({ me, goPerf, goTeam, goLogs, ours }) {
           <div className="hp-gt">{greeting()}, {first}!</div>
           <div className="muted">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div>
         </div>
-        <div className="hp-hero-r"><button className="primary" onClick={goPerf}>Team performance →</button><button className="link" onClick={goTeam}>Team today</button></div>
+        <div className="hp-hero-r">{FLAGS.teamPerformance ? <button className="primary" onClick={goPerf}>Team performance →</button> : <button className="primary" onClick={goTeam}>Team today →</button>}{FLAGS.teamPerformance && <button className="link" onClick={goTeam}>Team today</button>}</div>
       </header>
 
+      {FLAGS.teamProgress && <>
       <h2 className="hp-h2">Team progress this cycle <span className="muted small">salary month {salaryLabel(month)}</span></h2>
       {err && <p className="note warn">{err}</p>}
       {!d && !err && <Skeleton rows={3} />}
@@ -768,6 +771,7 @@ export function LeadHome({ me, goPerf, goTeam, goLogs, ours }) {
           </div>
         </>
       )}
+      </>}
 
       <h2 className="hp-h2">Today</h2>
       {!today ? <Skeleton rows={2} /> : (
@@ -777,7 +781,7 @@ export function LeadHome({ me, goPerf, goTeam, goLogs, ours }) {
             <div><b><Num v={called} /></b><span>called · {onList ? Math.round((called * 100) / onList) : 0}% of the lists</span></div>
             <div><b><Num v={answered} /></b><span>answered · {called ? Math.round((answered * 100) / called) : 0}%</span></div>
             <div><b><Num v={ag.filter((a) => a.first_call).length} /></b><span>of {ag.length} agents calling</span></div>
-            <div><b><Num v={warn?.rows?.length || 0} /></b><span>12-minute warnings</span></div>
+            {FLAGS.agentLogsTab && <div><b><Num v={warn?.rows?.length || 0} /></b><span>12-minute warnings</span></div>}
           </div>
           <div className="lh-two">
             <div className="hp-card">
@@ -787,11 +791,11 @@ export function LeadHome({ me, goPerf, goTeam, goLogs, ours }) {
               {!notStarted.length && !behind.length && <p className="muted">Nothing to flag right now.</p>}
               <button className="link" onClick={goTeam}>Open Team today →</button>
             </div>
-            <div className="hp-card">
+            {FLAGS.agentLogsTab && <div className="hp-card">
               <h3 className="hp-h">12-minute warnings today</h3>
               {warn?.summary?.length ? warn.summary.slice(0, 5).map((s) => <div className="lh-row" key={s.agent}><span><b>{s.agent}</b><small>{s.minutes} min on those customers</small></span><b className="lh-more">{s.warnings}</b></div>) : <p className="muted">{warn ? "No warnings today." : "Loading…"}</p>}
               <button className="link" onClick={goLogs}>Open Agent logs →</button>
-            </div>
+            </div>}
           </div>
         </>
       )}

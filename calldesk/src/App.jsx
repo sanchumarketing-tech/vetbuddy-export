@@ -6,6 +6,7 @@ import { useBreak, BreakButton, BreakScreen, BreakBar } from "./Break.jsx";
 import { CalledCheck } from "./CalledCheck.jsx";
 import { useRepeats, RepeatTiles, RepeatDetails } from "./Repeats.jsx";
 import { AgentDashboard } from "./AgentDash.jsx";
+import { FLAGS } from "./flags.js";
 
 // ------------------------------------------------------------------ labels
 export const TYPES = {
@@ -1198,20 +1199,23 @@ function AgentLogsTabs({ day, setDay, agents }) {
 
 // team lead: Incentives tab with Team performance / Team incentive / Agents
 function LeadIncentives({ me, ours }) {
-  const [sub, setSub] = useState("perf");
+  const SUBS = [["perf", "Team performance", FLAGS.teamPerformance], ["team", "Team incentive", FLAGS.teamIncentive], ["agents", "Agents' incentives", true]].filter((x) => x[2]);
+  const [sub, setSub] = useState(SUBS[0][0]);
   const [month, setMonth] = useState(salaryMonthISO());
   const [pick, setPick] = useState({ agent: -1, n: 0 });
   const openAgentIncentive = (id) => { setPick((p) => ({ agent: id, n: p.n + 1 })); setSub("agents"); };
   return (
     <>
-      <div className="subnav">
-        {[["perf", "Team performance"], ["team", "Team incentive"], ["agents", "Agents' incentives"]].map(([k, v]) => (
-          <button key={k} className={sub === k ? "on" : ""} onClick={() => { if (k === "agents") setPick((p) => ({ agent: -1, n: p.n + 1 })); setSub(k); }}>{v}</button>
-        ))}
-      </div>
+      {SUBS.length > 1 && (
+        <div className="subnav">
+          {SUBS.map(([k, v]) => (
+            <button key={k} className={sub === k ? "on" : ""} onClick={() => { if (k === "agents") setPick((p) => ({ agent: -1, n: p.n + 1 })); setSub(k); }}>{v}</button>
+          ))}
+        </div>
+      )}
       <div className="hp-fade" key={sub + pick.n}>
-        {sub === "perf" && <TeamPerformance month={month} setMonth={setMonth} openAgentIncentive={openAgentIncentive} ours={ours} />}
-        {sub === "team" && <TeamIncentive month={month} setMonth={setMonth} openAgentIncentive={openAgentIncentive} ours={ours} />}
+        {sub === "perf" && FLAGS.teamPerformance && <TeamPerformance month={month} setMonth={setMonth} openAgentIncentive={openAgentIncentive} ours={ours} />}
+        {sub === "team" && FLAGS.teamIncentive && <TeamIncentive month={month} setMonth={setMonth} openAgentIncentive={openAgentIncentive} ours={ours} />}
         {sub === "agents" && <Incentives me={me} startAgent={pick.agent} startMonth={month} ours={ours} />}
       </div>
     </>
@@ -1289,7 +1293,7 @@ export default function App() {
         <div className="brand"><img className="logo-img" src="/logo.png" alt="Sanchu Animal Hospital" /><span className="brand-sep">Call Desk</span></div>
         {isLead && (
           <nav>
-            {[["home", "Home"], ["team", "Team"], ["list", "Lists"], ["incentives", "Incentives"], ["kpi", "KPIs"], ["agents", "Agents"], ["logs", "Agent logs"]].map(([k, v]) => (
+            {[["home", "Home"], ["team", "Team"], ["list", "Lists"], ["incentives", "Incentives"], ["kpi", "KPIs"], ["agents", "Agents"], ["logs", "Agent logs"]].filter(([k]) => k !== "logs" || FLAGS.agentLogsTab).map(([k, v]) => (
               <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{v}</button>
             ))}
           </nav>
@@ -1317,11 +1321,12 @@ export default function App() {
       {brk.b?.on_break ? <BreakScreen brk={brk} name={me.name} /> : <>
       {tab === "list" && <CallList me={me} agentId={isLead ? agentId : me.id} agents={agents} day={day} setDay={setDay} />}
       {tab === "team" && <Team day={day} setDay={setDay} openAgent={openAgent} />}
+      {tab === "team" && isLead && !FLAGS.agentLogsTab && <div className="team-agentdash"><AgentDashboard day={day} setDay={setDay} agents={agents} /></div>}
       {tab === "agents" && <Agents me={me} agents={agents} depts={depts} reload={loadAgents} />}
-      {tab === "logs" && isLead && <AgentLogsTabs day={day} setDay={setDay} agents={agents} />}
+      {tab === "logs" && isLead && FLAGS.agentLogsTab && <AgentLogsTabs day={day} setDay={setDay} agents={agents} />}
       {tab === "kpi" && <KpiPage types={TYPES} Chip={ReasonChip} />}
       {tab === "home" && (isLead
-        ? <LeadHome me={me} ours={ours} goPerf={() => setTab("incentives")} goTeam={() => setTab("team")} goLogs={() => setTab("logs")} />
+        ? <LeadHome me={me} ours={ours} goPerf={() => setTab("incentives")} goTeam={() => setTab("team")} goLogs={() => setTab(FLAGS.agentLogsTab ? "logs" : "team")} />
         : <AgentHome me={me} goList={() => setTab("list")} goIncentives={() => setTab("incentives")} />)}
       {tab === "incentives" && (isLead ? <LeadIncentives me={me} ours={ours} /> : <Incentives me={me} />)}
       </>}

@@ -5,6 +5,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { rpc } from "./supabase.js";
 import { Bars, Num, PctBar, Skeleton, reduced } from "./Coach.jsx";
+import { FLAGS } from "./flags.js";
+const TOC = FLAGS.timeOnCustomers;   // time on customers shown?
 
 // ------------------------------------------------------------------ settings (as on the sheet's Settings tab)
 const DEFAULTS = {
@@ -36,6 +38,7 @@ const shortDay = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN"
 const pct = (a, b) => (b ? Math.round((a * 1000) / b) / 10 : null);
 const keyName = (s) => (s || "").trim().toLowerCase();
 const ringN = (r, v) => (r.ringKnown ? N(v) : "NA");                    // RNR ring-time splits: Corefactor only
+const ringS = (r) => (r.ringKnown ? `${Math.round(r.ringAvg)}s` : "NA");  // average ring time before a call ended as RNR
 
 // ------------------------------------------------------------------ the sheet's rules
 function parse(d, names = {}) {
@@ -89,6 +92,9 @@ function stats(calls, cards, S, { day, loadedTo } = {}) {
   r.rnr10 = ring.filter((c) => c.dur < S.veryShortRnr).length;
   r.rnr5 = ring.filter((c) => c.dur < S.shortestRnr).length;
   r.ringKnown = ring.length;
+  r.ringSec = ring.reduce((s, c) => s + c.dur, 0);
+  r.ringAvg = ring.length ? r.ringSec / ring.length : null;
+  r.ringMax = ring.reduce((m, c) => Math.max(m, c.dur), 0);
   r.shortShare = pct(r.rnr20, ring.length);
   // RNR follow-up: an RNR lead should get S.rnrTarget calls the same day
   const rnrLeads = new Set(rnr.map((c) => c.phone));
@@ -166,6 +172,7 @@ function displayNames(calls, cards) {
 // only our agents: people on the Agents list (role agent, not deleted). Names are compared without case, spaces or dots.
 const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+const VIEWS = [["day", "Day", true], ["range", "Range summary", FLAGS.rangeSummary], ["hourly", "Hourly", FLAGS.hourly]].filter((x) => x[2]);
 export function AgentDashboard({ day, setDay, agents = [] }) {
   const [S, setS] = useSettings();
   const [view, setView] = useState("day");
@@ -193,7 +200,7 @@ export function AgentDashboard({ day, setDay, agents = [] }) {
   const P = useMemo(() => {
     if (!agents.length) return { ...raw, calls: [], cards: [], hidden: [] };
     const own = (x) => { const n = ours[norm(x.agent)]; return n ? { ...x, agent: n } : null; };
-    const calls = raw.calls.map(own).filter(Boolean), cards = raw.cards.map(own).filter(Boolean);
+    const calls = raw.calls.map(own).filter(Boolean), cards = TOC ? raw.cards.map(own).filter(Boolean) : [];
     const hidden = [...new Set([...raw.calls, ...raw.cards].filter((x) => !ours[norm(x.agent)]).map((x) => x.agent))];
     return { ...raw, calls, cards, hidden };
   }, [raw, ours, agents.length]);
@@ -219,7 +226,7 @@ export function AgentDashboard({ day, setDay, agents = [] }) {
         </div>
       </div>
       <div className="hp-tabs">
-        {[["day", "Day"], ["range", "Range summary"], ["hourly", "Hourly"]].map(([k, v]) => <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{v}</button>)}
+        {VIEWS.length > 1 && VIEWS.map(([k, v]) => <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{v}</button>)}
       </div>
       {showSet && <SettingsPanel S={S} setS={setS} close={() => setShowSet(false)} />}
 
@@ -249,8 +256,8 @@ export function AgentDashboard({ day, setDay, agents = [] }) {
       {err && <p className="note warn">{err}</p>}
       {(!d || !agents.length) && !err && <Skeleton rows={6} />}
       {d && agents.length > 0 && view === "day" && <DayView P={P} names={names} who={who} setWho={setWho} S={S} day={day} loadedTo={d.loaded_to} />}
-      {d && agents.length > 0 && view === "range" && <RangeView P={P} names={names} who={who} S={S} />}
-      {d && agents.length > 0 && view === "hourly" && <HourlyView P={P} names={names} who={who} S={S} />}
+      {d && agents.length > 0 && view === "range" && FLAGS.rangeSummary && <RangeView P={P} names={names} who={who} S={S} />}
+      {d && agents.length > 0 && view === "hourly" && FLAGS.hourly && <HourlyView P={P} names={names} who={who} S={S} />}
 
       <details className="mis-how">
         <summary>How it counts</summary>
@@ -261,8 +268,9 @@ export function AgentDashboard({ day, setDay, agents = [] }) {
           <li><b>Calling time</b> = ring + talk time of every outbound call and answered incoming call. <b>Connect %</b> = answered ÷ outbound calls.</li>
           <li><b>Agent names</b>: Corefactor (Smartflo) sends the agent’s number. The dashboard matches a number to an agent when that agent opened the customer in the Call Desk just before the call (at least 3 calls, 80% agreement). Numbers that can’t be matched are shown as numbers. Agents who don’t open customers in the Call Desk (VOW, Incoming, Chat…) are matched by the Corefactor number / Runo line set for them in Agents.</li>
           <li><b>New lead</b> = the first outbound call ever made to that number in the Call Desk’s call history.</li>
-          <li><b>Time on customers</b> = how long the agent kept each customer open in the Call Desk (from opening the customer until they open the next one or leave the page; a card left open more than 3 hours counts as 3 hours).</li>
-          <li>Red = break time without lunch over {S.flagBreakMin} min, or more than {S.flagShortShare}% of RNR calls under {S.shortRnr} seconds.</li>
+          {TOC && <li><b>Time on customers</b> = how long the agent kept each customer open in the Call Desk (from opening the customer until they open the next one or leave the page; a card left open more than 3 hours counts as 3 hours).</li>}
+          <li><b>Avg ring before RNR</b> = average ring time (seconds) of the agent’s RNR calls before they ended unanswered; <b>Longest ring</b> = the longest of them. Ring time comes from Corefactor (Smartflo); calls without it show <b>NA</b>.</li>
+          <li>Red = break time without lunch over {S.flagBreakMin} min.</li>
         </ul>
       </details>
     </div>
@@ -310,8 +318,8 @@ function DayView({ P, names, who, setWho, S, day, loadedTo }) {
         <div className="hp-tile"><b><Num v={team.answered} /></b><span>answered · {team.connectPct ?? "–"}% connect</span></div>
         <div className="hp-tile"><b>{hm(team.talk)}</b><span>talk time (h:mm)</span></div>
         <div className="hp-tile"><b><Num v={Math.round(team.breakMin)} /> min</b><span>break time · {team.breaks.length} breaks</span></div>
-        <div className="hp-tile"><b><Num v={team.rnr} /></b><span>RNR · {team.ringKnown ? `${N(team.rnr20)} under ${S.shortRnr}s` : "ring time NA"}</span></div>
-        <div className="hp-tile"><b>{hm(team.cardSec)}</b><span>time on customers · {N(team.cards)} opened</span></div>
+        <div className="hp-tile"><b><Num v={team.rnr} /></b><span>RNR · {team.ringKnown ? `rang ${ringS(team)} on average before RNR` : "ring time NA"}</span></div>
+        {TOC && <div className="hp-tile"><b>{hm(team.cardSec)}</b><span>time on customers · {N(team.cards)} opened</span></div>}
       </div>
 
       {!who && (
@@ -320,12 +328,12 @@ function DayView({ P, names, who, setWho, S, day, loadedTo }) {
           <div className="hp-sc">
             <table className="hp-t mis-t">
               <thead>
-                <tr className="grp"><th /><th colSpan={4}>Activity</th><th colSpan={4}>Calls</th><th colSpan={3}>Breaks</th><th colSpan={3}>RNR</th><th colSpan={3}>Time on customers</th></tr>
+                <tr className="grp"><th /><th colSpan={4}>Activity</th><th colSpan={4}>Calls</th><th colSpan={3}>Breaks</th><th colSpan={4}>RNR</th>{TOC && <th colSpan={3}>Time on customers</th>}</tr>
                 <tr><th>Agent</th>{th("first", "First call")}{th("last", "Last ended")}{th("span", "Active")}{th("late", "Late start")}
                   {th("calls", "Outbound")}{th("leads", "Leads")}{th("connectPct", "Connect %")}{th("talk", "Talk")}
                   {th("breaks", "No.")}{th("breakExLunch", "Min (ex lunch)")}{th("longestBreak", "Longest")}
-                  {th("rnr", "RNR")}{th("shortShare", `<${S.shortRnr}s share`)}{th("agentMiss", "Didn’t pick up")}
-                  {th("cards", "Opened")}{th("cardSec", "Time")}{th("cardWarn", "12-min warnings")}</tr>
+                  {th("rnr", "RNR")}{th("ringAvg", "Avg ring before RNR")}{th("ringMax", "Longest ring")}{th("agentMiss", "Didn’t pick up")}
+                  {TOC && <>{th("cards", "Opened")}{th("cardSec", "Time")}{th("cardWarn", "12-min warnings")}</>}</tr>
               </thead>
               <tbody>
                 {sorted.map((r) => (
@@ -334,8 +342,8 @@ function DayView({ P, names, who, setWho, S, day, loadedTo }) {
                     <td>{r.first ? hhmm(r.first) : "—"}</td><td>{r.last ? hhmm(r.last) : "—"}</td><td>{r.span ? hm(r.span) : "—"}</td><td>{r.late ?? "—"}</td>
                     <td>{N(r.calls)}</td><td>{N(r.leads)}</td><td><PctBar v={r.answered} d={r.calls} /></td><td>{hm(r.talk)}</td>
                     <td>{r.breaks.length}</td><td className={r.flagBreak ? "flag" : ""}>{Math.round(r.breakExLunch)}</td><td>{Math.round(r.longestBreak) || "—"}</td>
-                    <td>{N(r.rnr)}</td><td className={r.flagShort ? "flag" : ""}>{r.shortShare === null ? <span className="muted">NA</span> : `${Math.round(r.shortShare)}%`}</td><td>{N(r.agentMiss)}</td>
-                    <td>{N(r.cards)}</td><td>{r.cards ? hm(r.cardSec) : "—"}</td><td className={r.cardWarn ? "flag" : ""}>{r.cardWarn || "—"}</td>
+                    <td>{N(r.rnr)}</td><td>{r.ringKnown ? ringS(r) : <span className="muted">NA</span>}</td><td>{r.ringKnown ? `${r.ringMax}s` : <span className="muted">NA</span>}</td><td>{N(r.agentMiss)}</td>
+                    {TOC && <><td>{N(r.cards)}</td><td>{r.cards ? hm(r.cardSec) : "—"}</td><td className={r.cardWarn ? "flag" : ""}>{r.cardWarn || "—"}</td></>}
                   </tr>
                 ))}
               </tbody>
@@ -384,16 +392,16 @@ function AgentDay({ k, name, calls, cards, S, day, loadedTo, onClose }) {
           <Stat l="Break time as % of active span" v={r.breakPctSpan === null ? "—" : `${r.breakPctSpan}%`} /><Stat l="Idle gaps (count / min)" v={`${r.idle.length} / ${Math.round(r.idleMin)}`} />
         </div>
         <div className="mis-group"><h4>RNR &amp; follow-up</h4>
-          <Stat l="RNR calls" v={N(r.rnr)} /><Stat l={`Below ${S.shortRnr} seconds`} v={ringN(r, r.rnr20)} sub={r.ringKnown ? `${Math.round(r.shortShare)}% of ${N(r.ringKnown)} Corefactor RNR calls` : "no Corefactor ring time"} flag={r.flagShort} />
+          <Stat l="RNR calls" v={N(r.rnr)} /><Stat l="Average ring before RNR" v={ringS(r)} sub={r.ringKnown ? `${N(r.ringKnown)} RNR calls with ring time · longest ${r.ringMax}s` : "no ring time for these calls"} /><Stat l={`Below ${S.shortRnr} seconds`} v={ringN(r, r.rnr20)} sub={r.ringKnown ? `${Math.round(r.shortShare)}% of ${N(r.ringKnown)} Corefactor RNR calls` : "no Corefactor ring time"} flag={r.flagShort} />
           <Stat l={`Below ${S.veryShortRnr} seconds`} v={ringN(r, r.rnr10)} /><Stat l={`Below ${S.shortestRnr} seconds`} v={ringN(r, r.rnr5)} />
           <Stat l="Agent didn’t pick up" v={N(r.agentMiss)} sub="call never reached the customer" />
           <Stat l={`RNR leads called ${S.rnrTarget}+ times`} v={`${r.rnrFollowed} of ${r.rnrLeads}`} />
         </div>
-        <div className="mis-group cust"><h4>Time on customers</h4>
+        {TOC && <div className="mis-group cust"><h4>Time on customers</h4>
           <Stat l="Customers opened" v={N(r.cards)} /><Stat l="Total time" v={hms(r.cardSec)} /><Stat l="Average per customer" v={r.cards ? `${(r.cardAvg / 60).toFixed(1)} min` : "—"} />
           <Stat l="Longest" v={r.cards ? `${(r.cardLongest / 60).toFixed(1)} min` : "—"} /><Stat l="12-minute warnings" v={r.cardWarn} flag={r.cardWarn > 0} />
           <Stat l="Time on customers vs talk time" v={r.talk ? `${(r.cardSec / r.talk).toFixed(1)}×` : "—"} sub="how long cards stay open per minute of talk" />
-        </div>
+        </div>}
       </div>
       <div className="mis-two">
         <div>
@@ -402,12 +410,12 @@ function AgentDay({ k, name, calls, cards, S, day, loadedTo, onClose }) {
             <tbody>{r.breaks.length ? r.breaks.map((b, i) => <tr key={i} className={b.lunch ? "" : b.min >= 30 ? "warnrow" : ""}><td>{hhmm(b.from)}</td><td>{hhmm(b.to)}</td><td>{b.min.toFixed(1)}</td><td>{b.lunch ? "Lunch" : ""}</td></tr>) : <tr><td colSpan={4} className="muted">No breaks</td></tr>}</tbody>
           </table>
         </div>
-        <div>
+        {TOC && <div>
           <h4 className="mis-h4">Longest time on a customer</h4>
           <table className="hp-t mis-small"><thead><tr><th>Opened</th><th>Closed</th><th>Min</th><th /></tr></thead>
             <tbody>{longCards.length ? longCards.map((c, i) => <tr key={i}><td>{hhmm(c.t)}</td><td>{c.open ? "still open" : hhmm(c.end)}</td><td>{((c.end - c.t) / 60000).toFixed(1)}</td><td>{c.warned ? <span className="mis-pill red">12-min warning</span> : ""}</td></tr>) : <tr><td colSpan={4} className="muted">No customers opened in the Call Desk</td></tr>}</tbody>
           </table>
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -427,10 +435,10 @@ function Timeline({ calls, cards, breaks, day }) {
   const show = (e, text) => { const r = box.current?.getBoundingClientRect(); if (r) setTip({ x: Math.min(Math.max(e.clientX - r.left, 120), r.width - 120), text }); };
   return (
     <div className="mis-tl" ref={box} onMouseLeave={() => setTip(null)}>
-      <div className="mis-tl-row"><span className="mis-tl-l">Customers</span><div className="mis-tl-track">
+      {TOC && <div className="mis-tl-row"><span className="mis-tl-l">Customers</span><div className="mis-tl-track">
         {cards.map((c, i) => <i key={i} className={"cardseg" + (c.warned ? " warn" : "")} style={{ left: `${x(c.t)}%`, width: `${Math.max(0.25, x(c.end) - x(c.t))}%` }}
           onMouseMove={(e) => show(e, `Customer open ${hhmm(c.t)}–${c.open ? "now" : hhmm(c.end)} · ${((c.end - c.t) / 60000).toFixed(1)} min${c.warned ? " · 12-min warning" : ""}`)} />)}
-      </div></div>
+      </div></div>}
       <div className="mis-tl-row"><span className="mis-tl-l">Calls</span><div className="mis-tl-track">
         {breaks.map((b, i) => <i key={"b" + i} className={"brk" + (b.lunch ? " lunch" : "")} style={{ left: `${x(b.from)}%`, width: `${x(b.to) - x(b.from)}%` }}
           onMouseMove={(e) => show(e, `${b.lunch ? "Lunch" : "Break"} ${hhmm(b.from)}–${hhmm(b.to)} · ${Math.round(b.min)} min`)} />)}
@@ -438,7 +446,7 @@ function Timeline({ calls, cards, breaks, day }) {
           onMouseMove={(e) => show(e, `${hhmm(c.t)} · ${c.dir === "out" ? "outbound" : "incoming"} · ${c.ans ? `answered, talk ${hms(c.talk)}` : c.agentMiss ? "agent didn’t pick up" : `not answered, rang ${c.dur}s`}`)} />)}
       </div></div>
       <div className="mis-tl-axis">{hours.map((h) => <span key={h} style={{ left: `${(h - startH) / (endH - startH) * 100}%` }}>{h}:00</span>)}</div>
-      <div className="mis-tl-key"><span><i className="tcall ans" />answered</span><span><i className="tcall rnr" />RNR</span><span><i className="tcall miss" />agent didn’t pick up</span><span><i className="brk" />break</span><span><i className="cardseg" />customer open</span></div>
+      <div className="mis-tl-key"><span><i className="tcall ans" />answered</span><span><i className="tcall rnr" />RNR</span><span><i className="tcall miss" />agent didn’t pick up</span><span><i className="brk" />break</span>{TOC && <span><i className="cardseg" />customer open</span>}</div>
       {tip && <div className="mis-tl-tip" style={{ left: tip.x }}>{tip.text}</div>}
     </div>
   );
