@@ -6,6 +6,12 @@ name: Corefactor inbound callers (one-off list)
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "unitwise = 10,000 split by active unit (3 Dec 2026); recent = 10,000 most recent"
+        type: choice
+        options: [unitwise, recent]
+        default: unitwise
 
 jobs:
   run:
@@ -28,4 +34,5 @@ jobs:
           SP_CALLLOG_LIBRARY: ${{ vars.SP_CALLLOG_LIBRARY || 'Documents' }}
           SP_CALLLOG_MASTER_PATH: ${{ vars.SP_CALLLOG_MASTER_PATH || 'Sanchu Reports/Backend Call Log Report.xlsx' }}
           OUTPUT_DIR: ${{ runner.temp }}/cfi
-        run: python -m tools.corefactor_inbound_list
+        run: |
+          if [ "${{ inputs.mode }}" = "recent" ]; then python -m tools.corefactor_inbound_list; else python -m tools.corefactor_inbound_unitwise; fi
