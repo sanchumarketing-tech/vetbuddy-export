@@ -1320,8 +1320,12 @@ export default function App() {
       {isLead && <BreakBar />}
       {brk.b?.on_break ? <BreakScreen brk={brk} name={me.name} /> : <>
       {tab === "list" && <CallList me={me} agentId={isLead ? agentId : me.id} agents={agents} day={day} setDay={setDay} />}
-      {tab === "team" && <Team day={day} setDay={setDay} openAgent={openAgent} />}
-      {tab === "team" && isLead && !FLAGS.agentLogsTab && <div className="team-agentdash"><AgentDashboard day={day} setDay={setDay} agents={agents} /></div>}
+      {tab === "team" && (isLead && !FLAGS.agentLogsTab
+        ? <div className="team-merged">{/* Team today + Agent dashboard on one page, one scroll (3 Dec 2026) */}
+            <Team day={day} setDay={setDay} openAgent={openAgent} />
+            <AgentDashboard day={day} setDay={setDay} agents={agents} />
+          </div>
+        : <Team day={day} setDay={setDay} openAgent={openAgent} />)}
       {tab === "agents" && <Agents me={me} agents={agents} depts={depts} reload={loadAgents} />}
       {tab === "logs" && isLead && FLAGS.agentLogsTab && <AgentLogsTabs day={day} setDay={setDay} agents={agents} />}
       {tab === "kpi" && <KpiPage types={TYPES} Chip={ReasonChip} />}

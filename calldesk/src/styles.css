@@ -642,3 +642,8 @@ html[data-theme="dark"] .rep-t.click { background: #18392f; color: #e9f3ee; } ht
 .brk-chip.over { border-color: #d92d20; color: #b42318; }
 html[data-theme="dark"] .brk-screen { background: repeating-linear-gradient(135deg, #1c1a14 0 18px, #221f17 18px 36px); }
 @media (prefers-reduced-motion: reduce) { .brk-cup, .brk-card { animation: none; } }
+
+/* Team tab: "Team today" and the Agent dashboard as one page with one scroll (3 Dec 2026) */
+.team-merged { flex: 1; min-height: 0; overflow-y: auto; }
+.team-merged > .page { overflow: visible; max-width: 1200px; }
+.team-merged > .page + .page { padding-top: 4px; border-top: 1px solid var(--line, #e5e7eb); }
