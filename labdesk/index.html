@@ -14,8 +14,14 @@
   button, input, select, textarea { font: inherit; }
   input, select, textarea { border:1px solid var(--line); border-radius:8px; padding:6px 9px; background:#fff; color:var(--ink); }
   input:focus, select:focus, textarea:focus { outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--brand-soft); }
-  .logo { width:26px; height:26px; border-radius:7px; background:var(--brand); display:inline-block; position:relative; flex:none; }
-  .logo::after { content:""; position:absolute; inset:7px; border:2.5px solid #fff; border-radius:50% 50% 50% 4px; transform:rotate(-45deg); }
+  .logo { height:30px; width:auto; display:inline-block; flex:none; vertical-align:middle; }
+  .login .logo { height:54px; display:block; margin:0 auto 4px; }
+  /* hospital logo as a faint watermark behind everything (3 Dec 2026) */
+  body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.05;
+    background:url("/logo.png") center 55% / min(70vw, 900px) auto no-repeat; }
+  .datef { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .datef select, .datef input[type=date] { padding:6px 8px; }
+  .datef .lbl { color:var(--mute); font-size:13px; }
   .top { display:flex; align-items:center; gap:18px; padding:10px 18px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
   .top h1 { font-size:16px; margin:0; display:flex; gap:8px; align-items:center; }
   .top nav { display:flex; gap:4px; }
@@ -112,7 +118,7 @@ const NEEDS_DATE = ["Will visit", "Busy / call back"];
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const S = { me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, q: "", timers: [],
+const S = { dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, q: "", timers: [],
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "" };
 
@@ -136,7 +142,7 @@ function showLogin(msg) {
   S.me = null;
   $("#app").innerHTML = `
     <form class="login" id="lf">
-      <span class="logo"></span>
+      <img class="logo" src="/logo.png" alt="Sanchu Animal Hospital">
       <h2>Lab Follow-up</h2>
       <p>Sign in with your name or email and PIN. Your team lead sets your PIN in Agents.</p>
       <input id="u" placeholder="Name or email" autocomplete="username" required>
@@ -196,7 +202,7 @@ function render() {
   const tabs = [["board", "Board"]].concat(lead ? [["team", "Team"], ["agents", "Agents"]] : []);
   $("#app").innerHTML = `
     <div class="top">
-      <h1><span class="logo"></span>Lab Follow-up</h1>
+      <h1><img class="logo" src="/logo.png" alt="Sanchu Animal Hospital">Lab Follow-up</h1>
       <nav>${tabs.map(([k, v]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${v}</button>`).join("")}</nav>
       <div class="who">
         <span><span class="dot ${S.runo.error ? "old" : ""}"></span>Runo checked <b>${esc(S.runo.checked || "—")}</b></span>
@@ -221,12 +227,30 @@ function unitStats(b, rows) {
     return { ...u, green: ur.filter(r => r.today.length).length, red: ur.filter(r => !r.today.length).length };
   });
 }
+// team leads: report-date filter - one date or a range, to look back at older reports (3 Dec 2026)
+function dateOk(r) {
+  if (!isLead() || S.dmode === "all") return true;
+  const d = r.last_report || "";
+  if (S.dmode === "one") return !S.d1 || d === S.d1;
+  return (!S.d1 || d >= S.d1) && (!S.d2 || d <= S.d2);
+}
+function dateBar(b) {
+  if (!isLead()) return "";
+  return `<div class="datef"><span class="lbl">Report date</span>
+    <select id="dmode"><option value="all" ${S.dmode === "all" ? "selected" : ""}>All dates</option>
+      <option value="one" ${S.dmode === "one" ? "selected" : ""}>Single date</option>
+      <option value="range" ${S.dmode === "range" ? "selected" : ""}>Date range</option></select>
+    ${S.dmode === "one" ? `<input type="date" id="d1" value="${esc(S.d1)}" min="${esc(b.start_date || "")}" max="${esc(b.today)}">` : ""}
+    ${S.dmode === "range" ? `<input type="date" id="d1" value="${esc(S.d1)}" min="${esc(b.start_date || "")}" max="${esc(b.today)}"><span class="lbl">to</span>
+      <input type="date" id="d2" value="${esc(S.d2)}" min="${esc(b.start_date || "")}" max="${esc(b.today)}">` : ""}
+    ${S.dmode !== "all" ? `<button class="link" id="dclear">Clear</button>` : ""}</div>`;
+}
 function board() {
   const b = S.board, yday = ydayOf(b);
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) }));
   const units = unitStats(b, rows);
   const tot = units.reduce((a, u) => { for (const k of ["yesterday", "open", "green", "red", "back_yday", "back_7d", "notes_today"]) a[k] = (a[k] || 0) + (u[k] || 0); return a; }, { unit: "ALL" });
-  let list = rows.filter(r => S.unit === "ALL" || r.unit === S.unit);
+  let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r));
   if (S.newOnly) list = list.filter(r => r.last_report === yday);
   if (S.show === "red") list = list.filter(r => !r.today.length);
   if (S.show === "green") list = list.filter(r => r.today.length);
@@ -259,6 +283,7 @@ function board() {
         <button data-show="cb" class="${S.show === "cb" ? "on" : ""}">Call back due (${cbDue})</button>
       </div>
       <label><input type="checkbox" id="newonly" ${S.newOnly ? "checked" : ""}> Yesterday's reports only</label>
+      ${dateBar(b)}
       <input type="search" id="q" placeholder="Search pet, client, phone, test" value="${esc(S.q)}">
       <button class="ghost" id="refresh" title="Check Runo again now">↻ Runo</button>
       <button class="ghost" id="csv">Download</button>
@@ -322,6 +347,14 @@ function wireBoard() {
   $$(".unit").forEach(el => el.onclick = () => { S.unit = el.dataset.unit; render(); });
   $$("[data-show]").forEach(el => el.onclick = () => { S.show = el.dataset.show; render(); });
   $("#newonly").onchange = e => { S.newOnly = e.target.checked; render(); };
+  const dm = $("#dmode");
+  if (dm) {
+    dm.onchange = () => { S.dmode = dm.value; if (S.dmode === "one" && !S.d1) S.d1 = ydayOf(b); render(); };
+    const d1 = $("#d1"), d2 = $("#d2"), dc = $("#dclear");
+    if (d1) d1.onchange = () => { S.d1 = d1.value; render(); };
+    if (d2) d2.onchange = () => { S.d2 = d2.value; render(); };
+    if (dc) dc.onclick = () => { S.dmode = "all"; S.d1 = ""; S.d2 = ""; render(); };
+  }
   const q = $("#q"); q.oninput = () => { S.q = q.value; const p = q.selectionStart; render(); const n = $("#q"); n.focus(); n.setSelectionRange(p, p); };
   $("#refresh").onclick = loadRuno;
   $("#csv").onclick = () => download(b);
@@ -350,7 +383,7 @@ function wireBoard() {
   }
 }
 function download(b) {
-  const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => S.unit === "ALL" || r.unit === S.unit);
+  const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r));
   const head = ["Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
                 "Called today", "Today's calls", "Last note", "Call back / visit date", "Note", "Note by", "Note time"];
   const lines = [head].concat(rows.map(r => [title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
