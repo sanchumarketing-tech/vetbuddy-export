@@ -3,6 +3,13 @@ name: Vaccine due leads (one-off Excel, encrypted)
 # Manual only. Counts in the log, the Excel goes to SharePoint next to the call log master (no artifact - public repo).
 on:
   workflow_dispatch:
+    inputs:
+      set_name:
+        description: "Name for this set (e.g. Set2); empty = first set"
+        default: ""
+      exclude_files:
+        description: "Earlier set file names in Sanchu Reports to leave out (comma-separated)"
+        default: ""
 
 permissions:
   contents: write
@@ -29,6 +36,8 @@ jobs:
           SP_CALLLOG_LIBRARY: ${{ vars.SP_CALLLOG_LIBRARY || 'Documents' }}
           SP_CALLLOG_MASTER_PATH: ${{ vars.SP_CALLLOG_MASTER_PATH || 'Sanchu Reports/Backend Call Log Report.xlsx' }}
           ENCRYPTED_COPY: "1"
+          SET_NAME: ${{ inputs.set_name }}
+          EXCLUDE_FILES: ${{ inputs.exclude_files }}
         run: python -m tools.vaccine_due_export
       - name: Encrypted copy to a temporary branch (deleted after pickup)
         run: |

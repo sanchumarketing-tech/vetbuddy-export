@@ -105,9 +105,48 @@ ok as (select l.*, q.list_date ql, q.outcome qo, q.connected_at qc,
 select unit, p, client, pet, label, due, ql, qo, qc is not null from ok where rn <= %s order by unit, rn
 """
 
+def sp_ctx():
+    import vetbuddy_sales_export as vx
+    from urllib.parse import quote
+    import requests
+    h = {"Authorization": f"Bearer {vx.graph_token()}"}
+    master = os.environ.get("SP_CALLLOG_MASTER_PATH", "Sanchu Reports/Backend Call Log Report.xlsx").strip("/")
+    drive = vx.sp_drive(h, os.environ.get("SP_CALLLOG_SITE_URL", ""), os.environ.get("SP_CALLLOG_LIBRARY", "Documents"))
+    r = requests.get(f"{vx.GRAPH}/drives/{drive['id']}/root:/{quote(master)}", headers=h, timeout=60)
+    vx._check(r, "Finding the call log master")
+    return vx, h, r.json()["parentReference"]["driveId"], "/".join(master.split("/")[:-1]) or "Sanchu Reports"
+
+
+def earlier_numbers():
+    """Phone numbers of earlier vaccine-due sets (EXCLUDE_FILES, comma-separated names in the same SharePoint folder)."""
+    names = [n.strip() for n in os.environ.get("EXCLUDE_FILES", "").split(",") if n.strip()]
+    if not names:
+        return set()
+    from urllib.parse import quote
+    import requests
+    vx, h, drive_id, folder = sp_ctx()
+    got = set()
+    for n in names:
+        r = requests.get(f"{vx.GRAPH}/drives/{drive_id}/root:/{quote(folder + '/' + n)}:/content", headers=h, timeout=120)
+        if not r.ok:
+            print("Earlier set not found:", n); continue
+        tmp = Path("/tmp/prev.xlsx"); tmp.write_bytes(r.content)
+        for row in openpyxl.load_workbook(tmp, read_only=True).worksheets[0].iter_rows(min_row=2, values_only=True):
+            if row and len(row) > 2 and row[2]:
+                got.add("".join(ch for ch in str(row[2]) if ch.isdigit())[-10:])
+        tmp.unlink()
+    return got
+
+
 def main():
     con = vs.connect(); cur = con.cursor()
     candidates(cur)
+    prev = earlier_numbers()
+    if prev:
+        cur.execute("create temp table v_prev (p text primary key)")
+        cur.executemany("insert into v_prev values (%s) on conflict do nothing", [(x,) for x in prev])
+        cur.execute("delete from v_out where right(regexp_replace(phone, '\\D', '', 'g'), 10) in (select p from v_prev)")
+        print("Earlier sets:", len(prev), "numbers left out;", cur.rowcount, "candidate rows removed")
     cur.execute(SQL.replace("where rn <= %s order by unit, rn", "where true order by unit, rn").replace(
         "select unit, p, client, pet, label, due, ql, qo, qc is not null from ok", "select unit, count(*) from ok group by unit --"), None)
     print("Eligible per unit:", " | ".join(f"{u} {n}" for u, n in cur.fetchall()))
@@ -140,7 +179,8 @@ def main():
         sm.append([t])
     sm.column_dimensions["A"].width = 40
     out = Path(os.environ.get("OUTPUT_DIR", "/tmp/vx")); out.mkdir(parents=True, exist_ok=True)
-    f = out / f"Vaccine_Due_Leads_{date.today():%Y-%m-%d}.xlsx"; wb.save(f)
+    tag = os.environ.get("SET_NAME", "").strip()
+    f = out / f"Vaccine_Due_Leads_{tag + '_' if tag else ''}{date.today():%Y-%m-%d}.xlsx"; wb.save(f)
     print("Rows:", len(rows), "| per unit:", " | ".join(f"{u.title()} {n}" for u, n in per.items()))
     # save next to the call log master in SharePoint (private OneDrive of sanchureports)
     import vetbuddy_sales_export as vx
