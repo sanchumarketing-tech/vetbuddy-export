@@ -1,0 +1,28 @@
+name: Vaccine due leads (one-off Excel, encrypted)
+
+# Manual only. Counts in the log, the Excel is encrypted to tools/export_pub.pem and kept 1 day (public repo).
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install openpyxl "psycopg[binary]" requests
+      - name: Build
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          OUTPUT_DIR: ${{ runner.temp }}/vx
+        run: python -m tools.vaccine_due_export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: export
+          path: |
+            ${{ runner.temp }}/vx/export.bin
+            ${{ runner.temp }}/vx/key.enc
+          retention-days: 1
