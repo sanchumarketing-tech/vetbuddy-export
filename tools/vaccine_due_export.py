@@ -64,8 +64,20 @@ def candidates(cur):
                      sale_date last_vac, item_name item
                 from vetbuddy.sales where client_id is not null and item_name ilike 'Vaccination &%%'
                order by substring(client_id from '\\(([^)]*)\\)'), sale_date desc) v
-        where v.last_vac between current_date - 300 and current_date - 25 and v.item !~* 'annual|post ?bite'""")
+        where v.last_vac between current_date - 365 and current_date - 25 and v.item !~* 'annual|post ?bite'""")
     print("Vaccine course overdue from VetBuddy:", cur.rowcount)
+    # last fill tier (units still short): any pet whose last vaccination was 9-24 months ago - due now or overdue
+    cur.execute("""insert into v_out
+        select calldesk.norm_phone(v.client_phone), v.client_name, upper(trim(v.sales_unit)), v.patient_name, 'vaccine_check',
+               'Vaccination check - last vaccination ' || regexp_replace(v.item, '^Vaccination & Physical Examination\\s*-\\s*', '') ||
+               ' on ' || to_char(v.last_vac, 'DD Mon YYYY') || ' (' || (current_date - v.last_vac) || ' days ago), no vaccine since (VetBuddy)',
+               v.last_vac + 365, current_date + 90
+        from (select distinct on (substring(client_id from '\\(([^)]*)\\)')) client_phone, client_name, sales_unit, patient_name,
+                     sale_date last_vac, item_name item
+                from vetbuddy.sales where client_id is not null and item_name ilike 'Vaccination &%%'
+               order by substring(client_id from '\\(([^)]*)\\)'), sale_date desc) v
+        where v.last_vac between current_date - 730 and current_date - 270 and v.item !~* 'post ?bite'""")
+    print("Vaccination check (last vaccine 9-24 months ago):", cur.rowcount)
     # drop rows whose pet / number got a vaccination after the row was made
     cur.execute("""delete from v_out o where exists (select 1 from vetbuddy.sales s where calldesk.norm_phone(s.client_phone) = calldesk.norm_phone(o.phone)
                      and s.item_name ilike 'Vaccination &%%' and s.sale_date >= least(coalesce(o.due, o.as_of), o.as_of) - 7
@@ -75,7 +87,7 @@ def candidates(cur):
 
 SQL = """
 with latest as (select distinct on (right(regexp_replace(phone, '\\D', '', 'g'), 10)) right(regexp_replace(phone, '\\D', '', 'g'), 10) p, *
-                from v_out order by right(regexp_replace(phone, '\\D', '', 'g'), 10), (type in ('annual_due', 'course_overdue')), (type = 'course_overdue'), as_of desc, due),
+                from v_out order by right(regexp_replace(phone, '\\D', '', 'g'), 10), (case type when 'annual_due' then 1 when 'course_overdue' then 2 when 'vaccine_check' then 3 else 0 end), as_of desc, due),
 bad as (select right(regexp_replace(phone, '\\D', '', 'g'), 10) p from calldesk.queue
           where list_date between current_date - 30 and current_date and outcome in ('booked', 'dnd', 'deceased', 'wrong_number')
         union select right(regexp_replace(phone, '\\D', '', 'g'), 10) from calldesk.exclusions where reason = 'dnd'
@@ -86,7 +98,7 @@ lastq as (select distinct on (right(regexp_replace(phone, '\\D', '', 'g'), 10)) 
                  list_date, outcome, connected_at from calldesk.queue where list_date between current_date - 30 and current_date
           order by right(regexp_replace(phone, '\\D', '', 'g'), 10), list_date desc),
 ok as (select l.*, q.list_date ql, q.outcome qo, q.connected_at qc,
-              row_number() over (partition by l.unit order by (l.type in ('annual_due', 'course_overdue')), (l.type = 'course_overdue'),
+              row_number() over (partition by l.unit order by (case l.type when 'annual_due' then 1 when 'course_overdue' then 2 when 'vaccine_check' then 3 else 0 end),
                                  abs(coalesce(l.due, current_date) - current_date), l.due) rn
        from latest l join act on act.u = l.unit left join lastq q on q.p = l.p
        where l.p ~ '^[6-9][0-9]{9}$' and l.p not in (select p from bad where p is not null))
@@ -121,7 +133,7 @@ def main():
     sm.append(["Total", len(rows)]); sm.append([])
     for t in ["Leads, first: the Call Desk's vaccine reasons (VetBuddy reminders, the vaccine chart, anti-rabies course) - lists of the last 90 days and tomorrow's list.",
               "Then, to fill each unit: annual vaccine due (last vaccination 11-15 months ago), then vaccine course overdue",
-              "(last primary/booster dose 25-300 days ago, nothing since) - from VetBuddy bills. Pets vaccinated since are removed.",
+              "(last primary/booster dose 25-365 days ago, nothing since), then vaccination check (last vaccine 9-24 months ago) - from VetBuddy bills. Pets vaccinated since are removed.",
               "Removed: booked / DND / deceased / wrong number on the Call Desk (30 days), the DND list and the deceased-pet list. One row per number.",
               f"Up to {PER} per active unit (VetBuddy bills in the last 30 days), nearest due date first.",
               f"Made {date.today():%d-%m-%Y}."]:
