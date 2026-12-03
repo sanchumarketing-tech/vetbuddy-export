@@ -37,11 +37,33 @@ def candidates(cur):
                     "nullif(e->>'due', '')::date, q.list_date from calldesk.queue q, jsonb_array_elements(q.reasons) e "
                     "where q.list_date = current_date + 1 and e->>'type' = any(%s)", (list(TYPES),))
         print("Vaccine rows on tomorrow's list:", cur.rowcount)
+    # + vaccine reasons on the Call Desk lists of the last 30 days (still not vaccinated since)
+    cur.execute("insert into v_out select q.phone, q.client, upper(trim(q.unit)), e->>'pet', e->>'type', e->>'label', "
+                "nullif(e->>'due', '')::date, q.list_date from calldesk.queue q, jsonb_array_elements(q.reasons) e "
+                "where q.list_date between current_date - 30 and current_date and e->>'type' = any(%s)", (list(TYPES),))
+    print("Vaccine rows on the lists of the last 30 days:", cur.rowcount)
+    # + annual vaccine due from VetBuddy bills: last vaccination 11-15 months ago, none since (fills units up to the count)
+    cur.execute("""insert into v_out
+        select calldesk.norm_phone(v.client_phone), v.client_name, upper(trim(v.sales_unit)), v.patient_name, 'annual_due',
+               'Annual vaccine due ' || to_char(v.last_vac + 365, 'DD Mon YYYY') || ' - last vaccination ' ||
+               regexp_replace(v.item, '^Vaccination & Physical Examination\\s*-\\s*', '') || ' on ' || to_char(v.last_vac, 'DD Mon YYYY') ||
+               ' (VetBuddy) - no vaccine since', v.last_vac + 365, current_date + 30
+        from (select distinct on (substring(client_id from '\\(([^)]*)\\)')) client_phone, client_name, sales_unit, patient_name,
+                     sale_date last_vac, item_name item
+                from vetbuddy.sales where client_id is not null and item_name ilike 'Vaccination &%%'
+               order by substring(client_id from '\\(([^)]*)\\)'), sale_date desc) v
+        where v.last_vac between current_date - 365 - 120 and current_date - 365 + 21""")
+    print("Annual vaccine due from VetBuddy (last vaccine 11-15 months ago):", cur.rowcount)
+    # drop rows whose pet / number got a vaccination after the row was made
+    cur.execute("""delete from v_out o where exists (select 1 from vetbuddy.sales s where calldesk.norm_phone(s.client_phone) = calldesk.norm_phone(o.phone)
+                     and s.item_name ilike 'Vaccination &%%' and s.sale_date >= least(coalesce(o.due, o.as_of), o.as_of) - 7
+                     and (o.pet is null or lower(s.patient_name) like lower(split_part(o.pet, ' ', 1)) || '%%'))""")
+    print("Removed - vaccinated since:", cur.rowcount)
 
 
 SQL = """
 with latest as (select distinct on (right(regexp_replace(phone, '\\D', '', 'g'), 10)) right(regexp_replace(phone, '\\D', '', 'g'), 10) p, *
-                from v_out order by right(regexp_replace(phone, '\\D', '', 'g'), 10), as_of, due),
+                from v_out order by right(regexp_replace(phone, '\\D', '', 'g'), 10), (type = 'annual_due'), as_of desc, due),
 bad as (select right(regexp_replace(phone, '\\D', '', 'g'), 10) p from calldesk.queue
           where list_date between current_date - 30 and current_date and outcome in ('booked', 'dnd', 'deceased', 'wrong_number')
         union select right(regexp_replace(phone, '\\D', '', 'g'), 10) from calldesk.exclusions where reason = 'dnd'
@@ -52,7 +74,7 @@ lastq as (select distinct on (right(regexp_replace(phone, '\\D', '', 'g'), 10)) 
                  list_date, outcome, connected_at from calldesk.queue where list_date between current_date - 30 and current_date
           order by right(regexp_replace(phone, '\\D', '', 'g'), 10), list_date desc),
 ok as (select l.*, q.list_date ql, q.outcome qo, q.connected_at qc,
-              row_number() over (partition by l.unit order by abs(l.due - current_date), l.due) rn
+              row_number() over (partition by l.unit order by (l.type = 'annual_due'), abs(coalesce(l.due, current_date) - current_date), l.due) rn
        from latest l join act on act.u = l.unit left join lastq q on q.p = l.p
        where l.p ~ '^[6-9][0-9]{9}$' and l.p not in (select p from bad where p is not null))
 select unit, p, client, pet, label, due, ql, qo, qc is not null from ok where rn <= %s order by unit, rn
@@ -81,7 +103,8 @@ def main():
     for u, n in per.items():
         sm.append([u.title(), n])
     sm.append(["Total", len(rows)]); sm.append([])
-    for t in ["Leads: the Call Desk's own vaccine rules (VetBuddy reminders, the vaccine chart, anti-rabies course), due from about 30 days ago to a week ahead.",
+    for t in ["Leads, first: the Call Desk's vaccine reasons (VetBuddy reminders, the vaccine chart, anti-rabies course) - lists of the last 30 days and tomorrow's list.",
+              "Then, to fill each unit: annual vaccine due from VetBuddy bills (last vaccination 11-15 months ago). Pets vaccinated since are removed.",
               "Removed: booked / DND / deceased / wrong number on the Call Desk (30 days), the DND list and the deceased-pet list. One row per number.",
               f"Up to {PER} per active unit (VetBuddy bills in the last 30 days), nearest due date first.",
               f"Made {date.today():%d-%m-%Y}."]:
