@@ -3,10 +3,9 @@
 One-off (3 Dec 2026): vaccine-due leads from the Call Desk, up to PER_UNIT (100) per active unit, as an Excel file.
 Leads = the Call Desk candidate step (temporary copy of build_list, nothing written) as of today and today + 14,
 vaccine reasons only (vaccine_due / vaccine_course / rabies_course), one row per number; numbers already booked / DND / deceased / wrong number, DND and deceased lists are left out.
-The file is encrypted (random AES-256 key, itself encrypted with tools/export_pub.pem; only the matching private key,
-which is not in the repo, can open it). The log prints counts only (public repo).
+The file is saved in SharePoint next to the Backend Call Log master; no artifact. The log prints counts only (public repo).
 """
-import os, subprocess, sys
+import os, sys
 from datetime import date
 from pathlib import Path
 import openpyxl
@@ -113,14 +112,19 @@ def main():
     out = Path(os.environ.get("OUTPUT_DIR", "/tmp/vx")); out.mkdir(parents=True, exist_ok=True)
     f = out / f"Vaccine_Due_Leads_{date.today():%Y-%m-%d}.xlsx"; wb.save(f)
     print("Rows:", len(rows), "| per unit:", " | ".join(f"{u.title()} {n}" for u, n in per.items()))
-    key = out / "k.bin"
-    key.write_bytes(os.urandom(32))
-    pub = Path(__file__).resolve().parent / "export_pub.pem"
-    subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", str(pub), "-pkeyopt", "rsa_padding_mode:oaep",
-                    "-in", str(key), "-out", str(out / "key.enc")], check=True)
-    subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-in", str(f), "-out", str(out / "export.bin"),
-                    "-pass", f"file:{key}"], check=True)
-    key.unlink()
+    # save next to the call log master in SharePoint (private OneDrive of sanchureports)
+    import vetbuddy_sales_export as vx
+    from urllib.parse import quote
+    import requests
+    h = {"Authorization": f"Bearer {vx.graph_token()}"}
+    site = os.environ.get("SP_CALLLOG_SITE_URL", ""); lib = os.environ.get("SP_CALLLOG_LIBRARY", "Documents")
+    master = os.environ.get("SP_CALLLOG_MASTER_PATH", "Sanchu Reports/Backend Call Log Report.xlsx").strip("/")
+    drive = vx.sp_drive(h, site, lib)
+    r = requests.get(f"{vx.GRAPH}/drives/{drive['id']}/root:/{quote(master)}", headers=h, timeout=60)
+    vx._check(r, "Finding the call log master")
+    folder = "/".join(master.split("/")[:-1]) or "Sanchu Reports"
+    vx.sp_put_file(h, r.json()["parentReference"]["driveId"], f, f"{folder}/{f.name}")
+    print("Saved to SharePoint:", f"{folder}/{f.name}")
     f.unlink()
 
 if __name__ == "__main__":
