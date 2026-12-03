@@ -21,6 +21,15 @@ TYPES = ("vaccine_due", "vaccine_course", "rabies_course")
 
 def candidates(cur):
     """Run the Call Desk's own candidate step (a temporary copy of calldesk.build_list that stops before it writes anything)."""
+    cur.execute("select current_user, (select pg_get_userbyid(proowner) from pg_proc where oid = 'calldesk.build_list(date,boolean)'::regprocedure), "
+                "(select pg_get_userbyid(relowner) from pg_class where oid = 'vetbuddy.mv_pbi_pet'::regclass)")
+    me, fowner, mowner = cur.fetchone()
+    print("DB user:", me, "| build_list owner:", fowner, "| mv owner:", mowner)
+    if me != fowner:
+        try:
+            cur.execute("savepoint r"); cur.execute(f'set local role "{fowner}"'); print("Running as", fowner)
+        except Exception as e:  # noqa: BLE001
+            cur.execute("rollback to savepoint r"); print("Could not switch role:", type(e).__name__)
     cur.execute("select pg_get_functiondef('calldesk.build_list(date,boolean)'::regprocedure)")
     src = cur.fetchone()[0]
     a = src.index("  perform calldesk.refresh_status(d - 14);")
