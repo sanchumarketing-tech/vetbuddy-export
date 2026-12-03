@@ -8,7 +8,8 @@ name: Call Desk daily list
 on:
   schedule:
     # Times are UTC (IST = UTC + 5:30)
-    - cron: "25 2 * * *"    # 07:55 AM IST (was 08:05; changed 20 Nov 2026)
+    - cron: "40 23 * * *"   # 05:10 AM IST: early build (3 Dec 2026). GitHub often starts schedules 1-2 hours late, so the list is ready before the shift
+    - cron: "25 2 * * *"    # 07:55 AM IST (was 08:05; changed 20 Nov 2026)   (second pass: same list, tops it up)
   workflow_dispatch:
     inputs:
       day:
