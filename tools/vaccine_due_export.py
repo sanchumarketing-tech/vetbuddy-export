@@ -155,6 +155,16 @@ def main():
     folder = "/".join(master.split("/")[:-1]) or "Sanchu Reports"
     vx.sp_put_file(h, r.json()["parentReference"]["driveId"], f, f"{folder}/{f.name}")
     print("Saved to SharePoint:", f"{folder}/{f.name}")
+    # encrypted copy for Claude's session (random AES key, RSA-encrypted to tools/export_pub.pem; private key is not in the repo)
+    import subprocess
+    pub = Path(__file__).resolve().parent / "export_pub.pem"
+    if os.environ.get("ENCRYPTED_COPY") and pub.exists():
+        k = out / "k.bin"; k.write_bytes(os.urandom(32))
+        subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", str(pub), "-pkeyopt", "rsa_padding_mode:oaep",
+                        "-in", str(k), "-out", str(out / "key.enc")], check=True)
+        subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-in", str(f), "-out", str(out / "export.bin"),
+                        "-pass", f"file:{k}"], check=True)
+        k.unlink()
     f.unlink()
 
 if __name__ == "__main__":
