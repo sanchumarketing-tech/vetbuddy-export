@@ -6,6 +6,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Guards (sql/57)", "select tgname, tgrelid::regclass, tgenabled from pg_trigger where tgname in ('queue_block_guard','followups_block_guard')"),
+ ("Blocked numbers still on today's untouched list / follow-ups", """
+   select (select count(*) from calldesk.queue q where q.list_date >= calldesk.today() and q.dialed_at is null and q.called_at is null
+             and q.outcome is null and q.note is null and calldesk.is_blocked(q.phone)),
+          (select count(*) from calldesk.followups f where calldesk.is_blocked(f.phone)),
+          (select count(*) from calldesk.queue q where q.list_date = calldesk.today())"""),
  ("Today after rebuild: new (untouched) rows - fresh share", """
    select coalesce(a.name,'(none)'), count(*) filter (where not w) new_rows,
           count(*) filter (where not w and not rep) new_fresh,
