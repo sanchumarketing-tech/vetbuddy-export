@@ -9,7 +9,7 @@ on:
       mode:
         description: "check = report only, load = load into the database, trim = remove the full old rows (compact copy stays in sales_history)"
         type: choice
-        options: [check, load, trim]
+        options: [check, load, load-missing, trim]
         default: check
       path:
         description: "Old master path (empty = same folder as the current master, 'Vetbuddy Master Data.xlsx')"

@@ -2,6 +2,7 @@
 -- In pgAdmin on the Supabase database: open the Query Tool, paste this whole file, press F5 (run all).
 -- The last result shows tomorrow's list as it would be built with the new rules.
 begin;
+set local statement_timeout = '15min';   -- the full build takes 1-3 minutes (the daily job allows 15)
 CREATE OR REPLACE FUNCTION calldesk.build_list(p_day date DEFAULT NULL::date, p_rebuild boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql

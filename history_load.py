@@ -83,7 +83,7 @@ def trim() -> int:
 def main() -> int:
     if "--trim" in sys.argv:
         return trim()
-    load = "--load" in sys.argv
+    load = "--load" in sys.argv or "--load-missing" in sys.argv
     if not (vx.SP_ENABLED and vs.ENABLED):
         log.error("Needs the SharePoint settings and SUPABASE_DB_URL")
         return 1
@@ -148,10 +148,24 @@ def main() -> int:
     import psycopg
     def conn():
         return psycopg.connect(vs.DB_URL, connect_timeout=60, autocommit=False, options="-c statement_timeout=0")
-    with conn() as c, c.cursor() as cur:
-        cur.execute("DELETE FROM vetbuddy.sales WHERE sale_date < %s", (cutoff,))
-        deleted = cur.rowcount
-    log.info("Removed %d earlier history rows (re-run)", deleted)
+    have = set()
+    if "--load-missing" in sys.argv:
+        # 4 Dec 2026: an earlier load stopped part-way - add only the lines not loaded yet (matched on the file's Sr No.)
+        with conn() as c, c.cursor() as cur:
+            cur.execute("select count(*), count(distinct sr_no) from vetbuddy.sales where sale_date < %s", (cutoff,))
+            n_old, n_sr = cur.fetchone()
+            if n_old != n_sr:
+                log.error("Old rows %d but distinct Sr No. %d - cannot match safely, nothing loaded", n_old, n_sr)
+                return 1
+            cur.execute("select sr_no from vetbuddy.sales where sale_date < %s", (cutoff,))
+            have = {r[0] for r in cur.fetchall()}
+        deleted = 0
+        log.info("Already in the database: %d old lines - only the others are added", len(have))
+    else:
+        with conn() as c, c.cursor() as cur:
+            cur.execute("DELETE FROM vetbuddy.sales WHERE sale_date < %s", (cutoff,))
+            deleted = cur.rowcount
+        log.info("Removed %d earlier history rows (re-run)", deleted)
     inserted, batch = 0, []
 
     def flush():
@@ -163,11 +177,16 @@ def main() -> int:
         log.info("  loaded %d rows (up to %s)", inserted, batch[-1]["sale_date"])
         batch = []
 
+    skipped = 0
     for rec in records():
+        if have and rec.get("sr_no") in have:
+            skipped += 1
+            continue
         batch.append(rec)
         if len(batch) >= 50000:
             flush()
     flush()
+    log.info("Added %d lines, skipped %d already in the database", inserted, skipped)
     with conn() as c, c.cursor() as cur:
         cur.execute("INSERT INTO vetbuddy.load_log (date_from, date_to, rows_deleted, rows_inserted, kind) "
                     "VALUES (%s, %s, %s, %s, 'history')", (span[0], span[1], deleted, inserted))
