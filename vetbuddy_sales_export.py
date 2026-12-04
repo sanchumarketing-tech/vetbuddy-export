@@ -145,6 +145,17 @@ def login(s: requests.Session) -> None:
             h = " ".join(m.group(0).split())[:160]
             if h and h not in hints:
                 hints.append(h)
+    # what the login pages ask for now (field names / form targets / hashing hints - no values)
+    try:
+        for url in (f"{BASE}/sanchu/login.php", f"{BASE}/vet_index.html"):
+            g = requests.get(url, timeout=60).text
+            forms = _re.findall(r"<form[^>]*>", g, _re.I)
+            names = sorted(set(_re.findall(r"<(?:input|select|textarea)[^>]*name=[\"']?([\w\[\]-]+)", g, _re.I)))
+            js = sorted(set(w.lower() for w in _re.findall(r"\b(md5|sha1|sha256|hex_md5|CryptoJS|encrypt|btoa|captcha|otp|token|csrf|recaptcha)\b", g, _re.I)))
+            log.warning("Login page %s: %d chars, forms %s, fields %s, script hints %s", url.split("/", 3)[-1], len(g),
+                        [" ".join(_re.findall(r"(?:action|method)=[\"']?[^\"' >]+", f)) for f in forms][:3], names[:25], js)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Login page check failed: %s", e)
     log.warning("Login check: user set %s, password set %s, spaces around user %s / password %s, VetBuddy says: %s",
                 bool(USER), bool(PASSWORD), USER != USER.strip(), PASSWORD != PASSWORD.strip(), " | ".join(hints[:4]) or "(no message found)")
     raise RuntimeError("Login failed - check VETBUDDY_USER / VETBUDDY_PASS in .env "
