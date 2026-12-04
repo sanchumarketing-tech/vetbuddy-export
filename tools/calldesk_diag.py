@@ -6,6 +6,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Today after rebuild: new (untouched) rows - fresh share", """
+   select coalesce(a.name,'(none)'), count(*) filter (where not w) new_rows,
+          count(*) filter (where not w and not rep) new_fresh,
+          count(*) filter (where w) worked, count(*) filter (where w and rep) worked_repeat
+     from (select q.*, (q.dialed_at is not null or q.called_at is not null or q.outcome is not null or q.note is not null) w,
+                  exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-6 and q.list_date-1) rep
+             from calldesk.queue q where q.list_date = calldesk.today()) q
+     left join calldesk.agents a on a.id=q.agent_id group by 1 order by 2 desc"""),
  ("Rules 55 applied?", "select position('4 Dec 2026' in pg_get_functiondef('calldesk.build_list(date,boolean)'::regprocedure)) > 0, position('4 Dec 2026' in pg_get_functiondef('calldesk.balance_lists(date)'::regprocedure)) > 0"),
  ("PBI refreshed with history?", "select c.relname, c.reltuples::bigint, pg_size_pretty(pg_total_relation_size(c.oid)), s.last_autoanalyze, s.last_analyze, s.n_live_tup from pg_class c left join pg_stat_all_tables s on s.relid = c.oid where c.relnamespace = 'vetbuddy'::regnamespace and c.relkind = 'm' order by 1"),
  ("Indexes on vetbuddy.sales", "select indexname, indexdef from pg_indexes where schemaname='vetbuddy' and tablename='sales'"),
