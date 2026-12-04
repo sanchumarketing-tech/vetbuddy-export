@@ -1,0 +1,31 @@
+name: DND and deceased list (one-off, encrypted)
+
+# Manual only. Counts in the log; the list is encrypted to tools/export_pub.pem and put on the temporary branch tmp-export.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "psycopg[binary]" requests
+      - name: Build
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          OUTPUT_DIR: ${{ runner.temp }}/xx
+        run: python -m tools.exclusions_export
+      - name: Encrypted copy to a temporary branch
+        run: |
+          cd "${{ runner.temp }}/xx"
+          git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "encrypted export"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-export
