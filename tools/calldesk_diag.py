@@ -6,6 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Lab board doctors", "select count(*), count(doctor), count(distinct doctor) from lab.board"),
+ ("Lab board doctors by unit", "select unit, count(*), count(doctor) from lab.board group by 1 order by 2 desc"),
  ("Reasons switched off (reason_off)", "select * from calldesk.reason_off order by 1"),
  ("Holidays", "select * from calldesk.holidays order by starts"),
  ("mv_pbi_pet columns", "select string_agg(attname, ', ' order by attnum) from pg_attribute where attrelid = 'vetbuddy.mv_pbi_pet'::regclass and attnum > 0"),
