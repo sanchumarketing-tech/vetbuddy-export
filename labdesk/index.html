@@ -291,7 +291,7 @@ function board() {
     </div>
     ${S.msg ? `<div class="${S.msg.err ? "err" : "ok"}">${esc(S.msg.err || S.msg.ok)}</div>` : ""}
     ${list.length ? `<div class="tw"><table>
-      <thead><tr><th>Phone</th><th>Pet / client</th><th class="hide-m">Doctor</th><th class="hide-m">Unit</th><th>Result</th><th>Report date</th><th>Calls before today</th><th>Today (Runo)</th><th>Last note</th></tr></thead>
+      <thead><tr><th>Phone</th><th>Pet / client</th><th class="hide-m">Doctor</th><th class="hide-m">Invoice</th><th class="hide-m">Unit</th><th>Result</th><th>Report date</th><th>Calls before today</th><th>Today (Runo)</th><th>Last note</th></tr></thead>
       <tbody>${list.map(r => row(r, b.today, yday)).join("")}</tbody></table></div>`
     : `<div class="empty">${b.rows.length ? "Nothing here with these filters." : "No pets on the list."}</div>`}
     <div class="help">
@@ -318,6 +318,7 @@ function row(r, today, yday) {
     <td class="phone">${r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : `<span class="mute">no phone</span>`}</td>
     <td><b>${esc(title(r.pet_name))}</b><div class="mute">${esc(title(r.client_name) || "")} · ${esc(r.vb_key)}</div></td>
     <td class="hide-m">${r.doctor ? esc(r.doctor) : '<span class="mute">—</span>'}</td>
+    <td class="hide-m">${r.invoice_no ? esc(r.invoice_no) : '<span class="mute">—</span>'}</td>
     <td class="hide-m">${esc(title(r.unit))}</td>
     <td class="tests"><span class="pill abn">ABNORMAL</span>
         <div class="abn-tests">${esc(r.tests || "test not named")}</div>
@@ -331,7 +332,7 @@ function row(r, today, yday) {
 }
 function noteRow(r) {
   const f = S.nf, h = S.hist[r.vb_key];
-  return `<tr class="notes-row"><td colspan="9">
+  return `<tr class="notes-row"><td colspan="10">
     <div class="noteform" data-key="${esc(r.vb_key)}">
       <div class="outcomes">${OUTCOMES.map(o => `<button type="button" data-out="${esc(o)}" class="${f.outcome === o ? "on" : ""}">${esc(o)}</button>`).join("")}</div>
       <div class="row">
@@ -385,9 +386,9 @@ function wireBoard() {
 }
 function download(b) {
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r));
-  const head = ["Doctor", "Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
+  const head = ["Doctor", "Invoice", "Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
                 "Called today", "Today's calls", "Last note", "Call back / visit date", "Note", "Note by", "Note time"];
-  const lines = [head].concat(rows.map(r => [r.doctor || "", title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
+  const lines = [head].concat(rows.map(r => [r.doctor || "", r.invoice_no || "", title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
     r.calls_before, r.answered_before, r.last_call_at || "", r.last_call_by || "", r.today.length ? "Yes" : "No",
     r.today.map(c => `${c.t} ${c.by} ${c.ok ? "answered" : "not answered"}`).join("; "),
     r.note ? r.note.outcome : "", r.note ? r.note.callback_date || "" : "", r.note ? r.note.note || "" : "", r.note ? r.note.by || "" : "", r.note ? fmtWhen(r.note.at, b.today) : ""]));
