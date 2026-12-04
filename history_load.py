@@ -148,19 +148,20 @@ def main() -> int:
     import psycopg
     def conn():
         return psycopg.connect(vs.DB_URL, connect_timeout=60, autocommit=False, options="-c statement_timeout=0")
-    have = set()
+    have = collections.Counter()
+    KEY = ("sr_no", "invoice_no", "sale_date", "item_name", "qty", "net_sales")
+    def key(r):
+        return (r.get("sr_no"), r.get("invoice_no") or "", str(r.get("sale_date"))[:10], r.get("item_name") or "",
+                round(float(r.get("qty") or 0), 3), round(float(r.get("net_sales") or 0), 2))
     if "--load-missing" in sys.argv:
-        # 4 Dec 2026: an earlier load stopped part-way - add only the lines not loaded yet (matched on the file's Sr No.)
+        # 4 Dec 2026: an earlier load stopped part-way - add only the lines not loaded yet. Sr No. repeats in the old
+        # file, so a line is matched on Sr No. + invoice + date + item + qty + net sales, counting duplicates.
         with conn() as c, c.cursor() as cur:
-            cur.execute("select count(*), count(distinct sr_no) from vetbuddy.sales where sale_date < %s", (cutoff,))
-            n_old, n_sr = cur.fetchone()
-            if n_old != n_sr:
-                log.error("Old rows %d but distinct Sr No. %d - cannot match safely, nothing loaded", n_old, n_sr)
-                return 1
-            cur.execute("select sr_no from vetbuddy.sales where sale_date < %s", (cutoff,))
-            have = {r[0] for r in cur.fetchall()}
+            cur.execute("select " + ", ".join(KEY) + " from vetbuddy.sales where sale_date < %s", (cutoff,))
+            for row in cur:
+                have[key(dict(zip(KEY, row)))] += 1
         deleted = 0
-        log.info("Already in the database: %d old lines - only the others are added", len(have))
+        log.info("Already in the database: %d old lines (%d different) - only the others are added", sum(have.values()), len(have))
     else:
         with conn() as c, c.cursor() as cur:
             cur.execute("DELETE FROM vetbuddy.sales WHERE sale_date < %s", (cutoff,))
@@ -178,13 +179,29 @@ def main() -> int:
         batch = []
 
     skipped = 0
-    for rec in records():
-        if have and rec.get("sr_no") in have:
-            skipped += 1
-            continue
-        batch.append(rec)
-        if len(batch) >= 50000:
-            flush()
+    if have:
+        db_old = sum(have.values())
+        todo = []
+        for rec in records():
+            k = key(rec)
+            if have.get(k, 0) > 0:
+                have[k] -= 1
+                skipped += 1
+            else:
+                todo.append(rec)
+        log.info("Matched %d of the %d old lines already in the database; %d lines to add", skipped, db_old, len(todo))
+        if skipped < db_old:
+            log.error("%d lines in the database were not found in the file - not loading (would risk duplicates)", db_old - skipped)
+            return 1
+        for rec in todo:
+            batch.append(rec)
+            if len(batch) >= 50000:
+                flush()
+    else:
+        for rec in records():
+            batch.append(rec)
+            if len(batch) >= 50000:
+                flush()
     flush()
     log.info("Added %d lines, skipped %d already in the database", inserted, skipped)
     with conn() as c, c.cursor() as cur:
