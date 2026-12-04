@@ -15,12 +15,12 @@ def main():
         cur.execute(q); ps = sorted({p for (p,) in cur.fetchall() if p})
         print(tag, len(ps)); out.append(tag); out += ps
     # VetBuddy Vet on Wheels customers (to top up lead lists): phone, client, pet, unit, last visit, visits
-    cur.execute("""select distinct on (p) p, client_name, patient_name, sales_unit, last, n from (
-                     select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) p, client_name, patient_name, upper(trim(sales_unit)) sales_unit,
-                            max(sale_date) over (partition by right(regexp_replace(client_phone, '\\D', '', 'g'), 10)) last,
-                            count(distinct sale_date) over (partition by right(regexp_replace(client_phone, '\\D', '', 'g'), 10)) n, sale_date
-                       from vetbuddy.sales where sales_unit ilike '%%wheels%%' and client_phone is not null) x
-                   order by p, sale_date desc""")
+    cur.execute("""select p, (array_agg(client_name order by sale_date desc))[1], (array_agg(patient_name order by sale_date desc))[1],
+                          (array_agg(u order by sale_date desc))[1], max(sale_date), count(distinct sale_date)
+                     from (select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) p, client_name, patient_name,
+                                  upper(trim(sales_unit)) u, sale_date
+                             from vetbuddy.sales where sales_unit ilike '%%wheels%%' and client_phone is not null) x
+                    group by p""")
     rows = cur.fetchall(); print("VBVOW", len(rows)); out.append("VBVOW")
     out += ["\t".join("" if v is None else str(v).replace("\t", " ").replace("\n", " ") for v in r) for r in rows]
     con.close()
