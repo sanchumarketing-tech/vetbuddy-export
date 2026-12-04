@@ -11,6 +11,11 @@ on:
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
     - cron: "47 2 * * *"    # 08:17 AM IST
     - cron: "17 4 * * *"    # 09:47 AM IST
+  # 4 Dec 2026: also right after every successful VetBuddy export, so a late export (e.g. a login problem)
+  # never leaves the board without the latest bills (phone, name, doctor, came back)
+  workflow_run:
+    workflows: ["VetBuddy daily MTD export"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       days:
@@ -28,6 +33,7 @@ concurrency:
 
 jobs:
   run:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
