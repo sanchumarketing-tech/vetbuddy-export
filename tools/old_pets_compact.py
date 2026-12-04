@@ -100,6 +100,17 @@ def main():
              n, len(pets), sum(1 for p in pets if p["phone"]), len({p["phone"] for p in pets if p["phone"]}),
              sum(1 for p in pets if p["last_vaccination"]))
     local.unlink(missing_ok=True)
+    C = collections.Counter
+    log.info("Last visit year (pets): %s", dict(sorted(C(p["last_visit"].year for p in pets).items())))
+    log.info("Unit of last visit (pets): %s", dict(C(p["unit"] or "?" for p in pets).most_common(20)))
+    log.info("Species: %s", dict(C((p["species"] or "?").strip().title() for p in pets).most_common(6)))
+    log.info("Pets with: vaccination %d, deworming %d, bath %d, haircut %d, consultation %d, boarding %d, date of birth %d",
+             *[sum(1 for p in pets if p[f]) for f in ("last_vaccination", "last_deworm", "last_bath", "last_haircut", "last_consultation", "last_boarding", "dob_text")])
+    log.info("Last vaccination year (pets): %s", dict(sorted(C(p["last_vaccination"].year for p in pets if p["last_vaccination"]).items())))
+    ph = {p["phone"] for p in pets if p["phone"]}
+    log.info("Phones: %d, pets per phone avg %.2f; visits per pet avg %.1f; spend per pet avg Rs %d",
+             len(ph), len([p for p in pets if p["phone"]]) / max(1, len(ph)), sum(p["visit_days"] for p in pets) / max(1, len(pets)),
+             sum(p["spend"] for p in pets) / max(1, len(pets)))
     if check:
         log.info("CHECK ONLY - nothing changed"); return 0
     import psycopg
