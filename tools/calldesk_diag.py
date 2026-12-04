@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Database state", "select current_setting('default_transaction_read_only'), current_setting('transaction_read_only'), pg_size_pretty(pg_database_size(current_database())), version()"),
  ("Tables (vetbuddy / calldesk / public) with rows", """
    select n.nspname||'.'||c.relname, c.reltuples::bigint, pg_size_pretty(pg_total_relation_size(c.oid))
      from pg_class c join pg_namespace n on n.oid=c.relnamespace
