@@ -170,16 +170,26 @@ def parse_xls(xls_bytes: bytes) -> list:
                  if str(sh.cell_value(r, 0)).strip().lower() == "appointment id"), None)
     if head is None:
         raise RuntimeError("'Appointment ID' header not found in the report - layout changed?")
-    got = [str(sh.cell_value(head, c)).strip() for c in range(min(sh.ncols, NCOLS))]
-    if [g.lower() for g in got] != [e.lower() for e in EXPORT_COLUMNS]:
-        raise RuntimeError(f"Report columns changed: {got}")
+    # 4 Dec 2026: VetBuddy added columns (Age, Waiting Time, Turn Around Time, Appointment Day Invoices) in the middle.
+    # Columns are now picked by their header name, so the master keeps the same 19 columns in the same order.
+    got = [str(sh.cell_value(head, c)).strip() for c in range(sh.ncols)]
+    pos = {}
+    for c, g in enumerate(got):
+        pos.setdefault(g.lower(), c)
+    missing = [e for e in EXPORT_COLUMNS if e.lower() not in pos]
+    if missing:
+        raise RuntimeError(f"Report columns missing: {missing} (report has: {got})")
+    cols = [pos[e.lower()] for e in EXPORT_COLUMNS]
+    extra = [g for g in got if g and g.lower() not in {e.lower() for e in EXPORT_COLUMNS}]
+    if extra:
+        log.info("Report has extra columns, not used: %s", extra)
     rows = []
     for r in range(head + 1, sh.nrows):
         if sh.cell_type(r, 0) not in (xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_TEXT) \
                 or not str(sh.cell_value(r, 0)).strip():
             continue  # blank or summary line
         vals = []
-        for c in range(NCOLS):
+        for c in cols:
             cell = sh.cell(r, c)
             v = cell.value
             if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
