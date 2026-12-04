@@ -6,6 +6,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Reasons switched off (reason_off)", "select * from calldesk.reason_off order by 1"),
+ ("Holidays", "select * from calldesk.holidays order by starts"),
+ ("mv_pbi_pet columns", "select string_agg(attname, ', ' order by attnum) from pg_attribute where attrelid = 'vetbuddy.mv_pbi_pet'::regclass and attnum > 0"),
+ ("Lab board tick tests", "select count(*), count(*) filter (where tests ~* 'tick|ehrlich|babes|anaplas|hepatozo|rickett|snap') from lab.board"),
+ ("Lab reports pet id sample format", "select count(*), count(*) filter (where pet_id ~ '^[0-9]+$'), min(length(pet_id)), max(length(pet_id)) from lab.reports"),
  ("Guards (sql/57)", "select tgname, tgrelid::regclass, tgenabled from pg_trigger where tgname in ('queue_block_guard','followups_block_guard')"),
  ("Blocked numbers still on today's untouched list / follow-ups", """
    select (select count(*) from calldesk.queue q where q.list_date >= calldesk.today() and q.dialed_at is null and q.called_at is null
