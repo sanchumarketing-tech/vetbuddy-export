@@ -82,7 +82,7 @@ begin
               when rm.purpose ~* 'review|follow' then 'Review due '
               when rm.purpose ~* 'hair ?cut|trim|styl' then 'Haircut due ' when rm.purpose ~* 'bath|groom|spa|nail|hygien' then 'Bath due '
               when rm.purpose ~* 'report' then 'Report ready to collect '
-              else 'Reminder due ' end || to_char(rm.due, 'DD Mon') || ': ' || rm.purpose,
+              else 'Reminder due ' end || 'on ' || to_char(rm.due, 'DD Mon') || ' (' || rm.purpose || ') - reminder set in VetBuddy by the clinic. Ask to book it.',
          rm.due, -(rm.due - d)
   from calldesk.reminders rm
   left join t_pet p on p.pet_id = rm.patient_id
@@ -92,19 +92,19 @@ begin
                      and k.call_at >= (rm.due - 3)::timestamp);
   insert into t_cand
   select p.phone, p.client_name, p.unit, p.pet_id, p.pet_name, 'bath_due', 7,
-         'Bath due - last bath ' || to_char(p.last_bathing_visit, 'DD Mon') || case when coalesce(p.bathing_visit_count, 0) >= 3 then ' (regular: ' || p.bathing_visit_count || ' baths, usually every ' || greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1))) || ' days)' else '' end, p.last_bathing_visit + 30,
+         'Bath due since ' || to_char(p.last_bathing_visit + case when coalesce(p.bathing_visit_count, 0) >= 3 then greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)::int)) else 30 end, 'DD Mon') || ' - last bath was on ' || to_char(p.last_bathing_visit, 'DD Mon') || ' and no visit since. ' || case when coalesce(p.bathing_visit_count, 0) >= 3 then 'Regular customer: usually comes for a bath every ' || greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)::int)) || ' days (' || p.bathing_visit_count || ' baths so far). ' else 'A bath is recommended every 30 days. ' end || 'Ask to book the next bath.', p.last_bathing_visit + case when coalesce(p.bathing_visit_count, 0) >= 3 then greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)::int)) else 30 end,
          d - p.last_bathing_visit
   from t_pet p
-  where p.last_visit <= p.last_bathing_visit and ((coalesce(p.bathing_visit_count, 0) >= 3 and (d - p.last_bathing_visit) between greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1))) and 1.6 * greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)))) or (coalesce(p.bathing_visit_count, 0) < 3 and p.last_bathing_visit between d - 45 and d - 30));
+  where p.last_visit <= p.last_bathing_visit and ((coalesce(p.bathing_visit_count, 0) >= 3 and (d - p.last_bathing_visit) between greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)::int)) and 1.6 * greatest(20, least(90, (p.last_bathing_visit - p.first_bathing_visit) / (p.bathing_visit_count - 1)::int))) or (coalesce(p.bathing_visit_count, 0) < 3 and p.last_bathing_visit between d - 45 and d - 30));
   insert into t_cand
   select p.phone, p.client_name, p.unit, p.pet_id, p.pet_name, 'haircut_due', 8,
-         'Haircut due - last haircut ' || to_char(p.last_haircut_visit, 'DD Mon') || case when coalesce(p.haircut_visit_count, 0) >= 3 then ' (regular: ' || p.haircut_visit_count || ' haircuts, usually every ' || greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1))) || ' days)' else '' end, p.last_haircut_visit + 45,
+         'Haircut due since ' || to_char(p.last_haircut_visit + case when coalesce(p.haircut_visit_count, 0) >= 3 then greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)::int)) else 45 end, 'DD Mon') || ' - last haircut was on ' || to_char(p.last_haircut_visit, 'DD Mon') || ' and no visit since. ' || case when coalesce(p.haircut_visit_count, 0) >= 3 then 'Regular customer: usually comes for a haircut every ' || greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)::int)) || ' days (' || p.haircut_visit_count || ' haircuts so far). ' else 'A haircut is recommended every 45 days. ' end || 'Ask to book the next haircut.', p.last_haircut_visit + case when coalesce(p.haircut_visit_count, 0) >= 3 then greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)::int)) else 45 end,
          d - p.last_haircut_visit
   from t_pet p
-  where p.last_visit <= p.last_haircut_visit and ((coalesce(p.haircut_visit_count, 0) >= 3 and (d - p.last_haircut_visit) between greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1))) and 1.6 * greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)))) or (coalesce(p.haircut_visit_count, 0) < 3 and p.last_haircut_visit between d - 60 and d - 45));
+  where p.last_visit <= p.last_haircut_visit and ((coalesce(p.haircut_visit_count, 0) >= 3 and (d - p.last_haircut_visit) between greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)::int)) and 1.6 * greatest(30, least(120, (p.last_haircut_visit - p.first_haircut_visit) / (p.haircut_visit_count - 1)::int))) or (coalesce(p.haircut_visit_count, 0) < 3 and p.last_haircut_visit between d - 60 and d - 45));
   insert into t_cand
   select p.phone, p.client_name, p.unit, p.pet_id, p.pet_name, 'consult_followup', 9,
-         'Follow-up after consultation on ' || to_char(p.last_consultation_visit, 'DD Mon'),
+         'Follow-up after the consultation on ' || to_char(p.last_consultation_visit, 'DD Mon') || ' - no visit since. Ask how the pet is doing now and whether the treatment helped; offer a review visit if needed.',
          p.last_consultation_visit + 7, 0
   from t_pet p
   where p.last_consultation_visit between d - 9 and d - 7 and p.last_visit <= p.last_consultation_visit;
@@ -183,7 +183,7 @@ begin
     and not exists (select 1 from calldesk.calls k where k.phone = p.phone and k.call_at >= (v.due - 10)::timestamp and k.answered);
   insert into t_cand
   select p.phone, p.client_name, p.unit, p.pet_id, p.pet_name, 'deworm_due', 6,
-         'Deworming due - last done on ' || to_char(e.last_deworm, 'DD Mon') || ' (' || iv.txt || ')', e.last_deworm + iv.days, d - (e.last_deworm + iv.days)
+         'Deworming due on ' || to_char(e.last_deworm + iv.days, 'DD Mon') || ' - last deworming was on ' || to_char(e.last_deworm, 'DD Mon') || '; deworming is needed ' || iv.txt || '. Ask to book the deworming.', e.last_deworm + iv.days, d - (e.last_deworm + iv.days)
   from t_pet p join t_ext e using (pet_id)
   cross join lateral (select case when e.dob is not null and e.last_deworm - e.dob < 90 then 21
                                   when e.dob is not null and e.last_deworm - e.dob < 180 then 30 else 90 end as days,

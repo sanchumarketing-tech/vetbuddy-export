@@ -14,10 +14,10 @@ begin
     'from', f, 'to', t,
     'loaded_to', (select to_char(max(call_at), 'YYYY-MM-DD"T"HH24:MI:SS') from calldesk.calls where call_at < t + 1),
     'calls', coalesce((select jsonb_agg(jsonb_build_array(
-        k.agent, to_char(k.call_at, 'YYYY-MM-DD"T"HH24:MI:SS'), k.direction, k.answered, coalesce(k.duration_s, 0), k.talk_s, k.status, k.source,
+        coalesce(am.name, k.agent), to_char(k.call_at, 'YYYY-MM-DD"T"HH24:MI:SS'), k.direction, k.answered, coalesce(k.duration_s, 0), k.talk_s, k.status, k.source,
         k.direction = 'out' and not exists (select 1 from calldesk.calls p where p.phone = k.phone and p.direction = 'out' and p.call_at < k.call_at),
         k.phone) order by k.agent, k.call_at)
-      from calldesk.calls k
+      from calldesk.calls k left join (select ci.id, ca.name from calldesk.agent_call_ids ci join calldesk.agents ca on ca.id = ci.agent_id) am on am.id = (case when k.agent ~ '^\+?[0-9 -]{10,}$' then right(regexp_replace(k.agent, '\D', '', 'g'), 10) else lower(trim(k.agent)) end)
      where k.call_at >= f and k.call_at < t + 1 and coalesce(k.agent, '') <> ''), '[]'::jsonb),
     'cards', coalesce((select jsonb_agg(jsonb_build_array(
         a.name,
