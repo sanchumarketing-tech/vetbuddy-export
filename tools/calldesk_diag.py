@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Read-only Call Desk diagnostics - counts only, no phone numbers (public repo)."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import vetbuddy_sql as vs  # noqa: E402
+
+Q = [
+ ("Tables (vetbuddy / calldesk / public) with rows", """
+   select n.nspname||'.'||c.relname, c.reltuples::bigint, pg_size_pretty(pg_total_relation_size(c.oid))
+     from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where c.relkind in ('r','m','p') and n.nspname in ('vetbuddy','calldesk','public','lab') order by 1"""),
+ ("Tables whose name looks like an old/master VetBuddy dump", """
+   select n.nspname||'.'||c.relname, c.reltuples::bigint from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where c.relkind in ('r','m') and (c.relname ilike '%master%' or c.relname ilike '%old%' or c.relname ilike '%2019%' or c.relname ilike '%hist%') order by 1"""),
+ ("vetbuddy.sales date range", "select min(sale_date), max(sale_date), count(*), count(distinct right(regexp_replace(client_phone,'\\D','','g'),10)) from vetbuddy.sales"),
+ ("Today's list: rows per agent and kind", """
+   select coalesce(a.name,'(none)'), count(*),
+          count(*) filter (where q.reasons->0->>'type' in ('carry','callback') or q.reasons::text ilike '%%carried%%' or q.reasons::text ilike '%%call back%%') carry_cb,
+          count(*) filter (where exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-7 and q.list_date-1)) on_list_last_7d,
+          count(*) filter (where exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-7 and q.list_date-1 and p.outcome is not null)) called_last_7d
+     from calldesk.queue q left join calldesk.agents a on a.id=q.agent_id
+    where q.list_date = calldesk.today() group by 1 order by 2 desc"""),
+ ("Today's list: first reason type", """
+   select q.reasons->0->>'type', count(*) from calldesk.queue q where q.list_date=calldesk.today() group by 1 order by 2 desc"""),
+ ("Last 7 days: list rows vs distinct numbers", """
+   select list_date, count(*), count(distinct phone),
+          count(*) filter (where exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-7 and q.list_date-1)) repeat_7d
+     from calldesk.queue q where list_date >= calldesk.today()-7 group by 1 order by 1"""),
+ ("Repeat numbers today: reason types", """
+   select q.reasons->0->>'type', count(*) from calldesk.queue q
+    where q.list_date=calldesk.today() and exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-7 and q.list_date-1)
+    group by 1 order by 2 desc"""),
+ ("Follow-ups table", "select status, count(*) from calldesk.followups group by 1 order by 2 desc"),
+]
+
+def main():
+    con = vs.connect(); cur = con.cursor()
+    for title, q in Q:
+        print("\n### " + title)
+        try:
+            cur.execute(q)
+            for r in cur.fetchall():
+                print(" | ".join("" if v is None else str(v) for v in r))
+        except Exception as e:  # noqa: BLE001
+            con.rollback(); print("ERROR", type(e).__name__, str(e).split("\n")[0][:200])
+    con.close()
+
+if __name__ == "__main__":
+    main()
