@@ -25,7 +25,7 @@ Q = [
                   exists (select 1 from calldesk.queue p where p.phone=q.phone and p.list_date between q.list_date-6 and q.list_date-1) rep
              from calldesk.queue q where q.list_date = calldesk.today()) q
      left join calldesk.agents a on a.id=q.agent_id group by 1 order by 2 desc"""),
- ("Rules 55 applied?", "select position('4 Dec 2026' in pg_get_functiondef('calldesk.build_list(date,boolean)'::regprocedure)) > 0, position('4 Dec 2026' in pg_get_functiondef('calldesk.balance_lists(date)'::regprocedure)) > 0"),
+ ("Rules 55 / 58 applied?", "select position('appt_reminder' in pg_get_functiondef('calldesk.build_list(date,boolean)'::regprocedure)) > 0 as r58, position('4 Dec 2026' in pg_get_functiondef('calldesk.build_list(date,boolean)'::regprocedure)) > 0, position('4 Dec 2026' in pg_get_functiondef('calldesk.balance_lists(date)'::regprocedure)) > 0"),
  ("PBI refreshed with history?", "select c.relname, c.reltuples::bigint, pg_size_pretty(pg_total_relation_size(c.oid)), s.last_autoanalyze, s.last_analyze, s.n_live_tup from pg_class c left join pg_stat_all_tables s on s.relid = c.oid where c.relnamespace = 'vetbuddy'::regnamespace and c.relkind = 'm' order by 1"),
  ("Indexes on vetbuddy.sales", "select indexname, indexdef from pg_indexes where schemaname='vetbuddy' and tablename='sales'"),
  ("Old rows now in sales", "select count(*), min(sale_date), max(sale_date) from vetbuddy.sales where sale_date < date '2025-12-20'"),
