@@ -136,6 +136,17 @@ def login(s: requests.Session) -> None:
         "<!-- sanchu/login.php -->\n" + r1.text[:20000]
         + "\n<!-- comm_whiteboard.html -->\n" + r2.text[:20000],
         encoding="utf-8", errors="replace")
+    # Safe hints for the public log (no login values): VetBuddy's own message + whether the secrets look odd
+    import re as _re
+    hints = []
+    for t in (r1.text, r2.text):
+        txt = _re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ", t, flags=_re.S | _re.I)
+        for m in _re.finditer(r"[^.!\n]{0,80}(invalid|incorrect|wrong|locked|blocked|disabled|expired|otp|captcha|attempt|inactive|deactivat)[^.!\n]{0,80}", txt, _re.I):
+            h = " ".join(m.group(0).split())[:160]
+            if h and h not in hints:
+                hints.append(h)
+    log.warning("Login check: user set %s, password set %s, spaces around user %s / password %s, VetBuddy says: %s",
+                bool(USER), bool(PASSWORD), USER != USER.strip(), PASSWORD != PASSWORD.strip(), " | ".join(hints[:4]) or "(no message found)")
     raise RuntimeError("Login failed - check VETBUDDY_USER / VETBUDDY_PASS in .env "
                        "(VetBuddy's reply saved to login_debug.html)")
 
