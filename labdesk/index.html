@@ -118,7 +118,7 @@ const NEEDS_DATE = ["Will visit", "Busy / call back"];
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const S = { dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, q: "", timers: [],
+const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, q: "", timers: [],
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "" };
 
@@ -228,6 +228,24 @@ function unitStats(b, rows) {
   });
 }
 // team leads: report-date filter - one date or a range, to look back at older reports (3 Dec 2026)
+// team leads: doctor filter (4 Dec 2026). "(no doctor)" = reports without a matching test bill
+function docOk(r) {
+  if (!isLead() || !S.doc) return true;
+  return S.doc === "\u0000none" ? !r.doctor : r.doctor === S.doc;
+}
+function docBar(b) {
+  if (!isLead()) return "";
+  const rows = b.rows.filter(r => S.unit === "ALL" || r.unit === S.unit);
+  const n = {};
+  rows.forEach(r => { const k = r.doctor || "\u0000none"; n[k] = (n[k] || 0) + 1; });
+  const docs = Object.keys(n).filter(k => k !== "\u0000none").sort((a, c) => a.localeCompare(c));
+  if (S.doc && !(S.doc in n)) S.doc = "";
+  return `<div class="datef"><span class="lbl">Doctor</span><select id="docf">
+    <option value="">All doctors</option>
+    ${docs.map(k => `<option value="${esc(k)}" ${S.doc === k ? "selected" : ""}>${esc(k)} (${n[k]})</option>`).join("")}
+    ${n["\u0000none"] ? `<option value="\u0000none" ${S.doc === "\u0000none" ? "selected" : ""}>(no doctor) (${n["\u0000none"]})</option>` : ""}
+  </select></div>`;
+}
 function dateOk(r) {
   if (!isLead() || S.dmode === "all") return true;
   const d = r.last_report || "";
@@ -250,7 +268,7 @@ function board() {
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) }));
   const units = unitStats(b, rows);
   const tot = units.reduce((a, u) => { for (const k of ["yesterday", "open", "green", "red", "back_yday", "back_7d", "notes_today"]) a[k] = (a[k] || 0) + (u[k] || 0); return a; }, { unit: "ALL" });
-  let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r));
+  let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r));
   if (S.newOnly) list = list.filter(r => r.last_report === yday);
   if (S.show === "red") list = list.filter(r => !r.today.length);
   if (S.show === "green") list = list.filter(r => r.today.length);
@@ -284,6 +302,7 @@ function board() {
       </div>
       <label><input type="checkbox" id="newonly" ${S.newOnly ? "checked" : ""}> Yesterday's reports only</label>
       ${dateBar(b)}
+      ${docBar(b)}
       <input type="search" id="q" placeholder="Search pet, client, phone, test" value="${esc(S.q)}">
       <button class="ghost" id="refresh" title="Check Runo again now">↻ Runo</button>
       <button class="ghost" id="csv">Download</button>
@@ -349,6 +368,8 @@ function wireBoard() {
   $$(".unit").forEach(el => el.onclick = () => { S.unit = el.dataset.unit; render(); });
   $$("[data-show]").forEach(el => el.onclick = () => { S.show = el.dataset.show; render(); });
   $("#newonly").onchange = e => { S.newOnly = e.target.checked; render(); };
+  const df = $("#docf");
+  if (df) df.onchange = () => { S.doc = df.value; render(); };
   const dm = $("#dmode");
   if (dm) {
     dm.onchange = () => { S.dmode = dm.value; if (S.dmode === "one" && !S.d1) S.d1 = ydayOf(b); render(); };
@@ -385,7 +406,7 @@ function wireBoard() {
   }
 }
 function download(b) {
-  const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r));
+  const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r));
   const head = ["Doctor", "Invoice", "Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
                 "Called today", "Today's calls", "Last note", "Call back / visit date", "Note", "Note by", "Note time"];
   const lines = [head].concat(rows.map(r => [r.doctor || "", r.invoice_no || "", title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
