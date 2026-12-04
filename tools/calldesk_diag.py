@@ -6,6 +6,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 
 Q = [
+ ("Lab: pet 170367 / client 130676 in VetBuddy", """
+   select 'by pet id' k, count(*), min(sale_date), max(sale_date), count(distinct client_id), bool_or(client_phone is not null and client_phone <> '') has_phone
+     from vetbuddy.sales where substring(client_id from '\\(([^)]*)\\)') = '170367'
+   union all
+   select 'by client id', count(*), min(sale_date), max(sale_date), count(distinct client_id), bool_or(client_phone is not null and client_phone <> '')
+     from vetbuddy.sales where client_id like '130676 %'
+   union all
+   select 'board rows without phone', count(*), min(last_report), max(last_report), null, null from lab.board where phone is null or phone = ''"""),
  ("Lab board doctors", "select count(*), count(doctor), count(distinct doctor) from lab.board"),
  ("Lab board doctors by unit", "select unit, count(*), count(doctor) from lab.board group by 1 order by 2 desc"),
  ("Reasons switched off (reason_off)", "select * from calldesk.reason_off order by 1"),
