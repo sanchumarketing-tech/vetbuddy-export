@@ -2,6 +2,10 @@ name: Call Desk diagnostics (read-only, counts only)
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: "Module to run (read-only)"
+        default: "tools.calldesk_diag"
 
 jobs:
   run:
@@ -15,4 +19,4 @@ jobs:
       - run: pip install -q "psycopg[binary]" requests
       - env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: python -m tools.calldesk_diag
+        run: python -m ${{ inputs.script || 'tools.calldesk_diag' }}
