@@ -397,6 +397,14 @@ def sharepoint_archive() -> int:
             continue
         _check(r, f"Listing folder '{src}'")
         files = [i for i in r.json().get("value", []) if "file" in i and i["name"].startswith(prefix)]
+        # 7 Dec 2026: GitHub starts the 11:47 PM archive up to 6+ hours late. A late run must never move the
+        # file today's 9 AM report needs (<prefix>..._to_<yesterday>.xlsx), so that file is kept until noon IST.
+        now = dt.datetime.now(IST)
+        keep_to = str(now.date() - dt.timedelta(days=1)) if now.hour < 12 else None
+        kept = [i["name"] for i in files if keep_to and i["name"].endswith(f"_to_{keep_to}.xlsx")]
+        for n in kept:
+            log.info("Kept %s (needed for today's 9 AM report - archived tonight)", n)
+        files = [i for i in files if i["name"] not in kept]
         if not files:
             log.info("Nothing to archive in '%s'", src)
             continue
