@@ -487,8 +487,14 @@ function bmUpdateAgents_() {
   // rows left by older versions of this script (not 'VetBuddy login' / 'Corefactor number') are dropped
   cur = cur.filter(function (r) { return r[0] === SRC_VB || r[0] === SRC_CF; });
   // every backend agent's VetBuddy logins are always there (Include = Yes), whatever the tab had before
-  var have = {}; cur.forEach(function (r) { if (r[0] === SRC_VB) have[String(r[1]).toLowerCase()] = 1; });
-  PREFILL.forEach(function (a) { String(a[2] || '').split(',').forEach(function (l) { l = l.trim(); if (l && !have[l.toLowerCase()]) { cur.push([SRC_VB, l, a[0], a[1], 'Yes', 0, '']); have[l.toLowerCase()] = 1; } }); });
+  var have = {}; cur.forEach(function (r, i) { if (r[0] === SRC_VB) have[String(r[1]).toLowerCase()] = i + 1; });
+  PREFILL.forEach(function (a) { String(a[2] || '').split(',').forEach(function (l) {
+    l = l.trim(); if (!l) return;
+    var at = have[l.toLowerCase()];
+    if (!at) { cur.push([SRC_VB, l, a[0], a[1], 'Yes', 0, '']); have[l.toLowerCase()] = cur.length; return; }
+    var r = cur[at - 1];   // a login added automatically as "front desk" (name = login, never edited) becomes the agent's
+    if (String(r[2]).trim() === String(r[1]).trim() && /front desk/i.test(String(r[3]))) { r[2] = a[0]; r[3] = a[1]; r[4] = 'Yes'; }
+  }); });
   if (n > 0) sh.getRange(2, 1, n, 7).clearContent();
   cur.forEach(function (r, i) { idx[(r[0] === SRC_VB ? 'V|' + String(r[1]).toLowerCase() : 'C|' + r[1])] = i; });
   var from = bmAdd_(bmYesterday_(), -29), cnt = {}, seen = {}, raw = {};
@@ -509,7 +515,7 @@ function bmUpdateAgents_() {
     r[5] = cnt[k] || 0; r[6] = seen[k] ? bmFmtD_(seen[k]) : r[6];
   });
   cur.sort(function (a, b) { return a[0] === b[0] ? (String(a[4]) === String(b[4]) ? b[5] - a[5] : (a[4] === 'Yes' ? -1 : 1)) : (a[0] < b[0] ? -1 : 1); });
-  if (cur.length) sh.getRange(2, 1, cur.length, 7).setValues(cur);
+  if (cur.length) { sh.getRange(2, 6, cur.length, 1).setNumberFormat('0'); sh.getRange(2, 7, cur.length, 1).setNumberFormat('@'); sh.getRange(2, 1, cur.length, 7).setValues(cur); }
   sh.getRange(2, 5, Math.max(cur.length, 1), 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No'], true).build());
   bmUpdateLists_();
 }
@@ -627,6 +633,9 @@ function bmTable_(sh, row, title, head, rows, hasTotal) {
   sh.setRowHeight(row + 1, 48);
   if (rows.length) {
     var rg = sh.getRange(row + 2, 1, rows.length, w);
+    rg.setNumberFormat('0');   // numbers stay numbers; % columns are text (no leftover formats from earlier tables)
+    sh.getRange(row + 2, 1, rows.length, 2).setNumberFormat('@');
+    head.forEach(function (h, j) { if (/%/.test(h)) sh.getRange(row + 2, j + 1, rows.length, 1).setNumberFormat('@'); });
     rg.setValues(rows).setHorizontalAlignment('center');
     sh.getRange(row + 2, 1, rows.length, 1).setHorizontalAlignment('left');
     rg.setBorder(true, true, true, true, true, true, '#d0d7e5', SpreadsheetApp.BorderStyle.SOLID);
