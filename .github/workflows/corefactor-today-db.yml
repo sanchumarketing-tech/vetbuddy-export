@@ -1,7 +1,11 @@
 name: Corefactor today -> Call Desk database (gap fill)
 
-# Run by hand: loads today's Corefactor call-log export into calldesk.calls only (no SharePoint).
+# Loads today's Corefactor call-log export into calldesk.calls only (no SharePoint).
+# 7 Dec 2026: also every 2 hours in the day - the live webhook does not send every agent's calls, so the Call Desk
+# showed "marked called, not in call logs" until the next morning. Times are UTC (IST = UTC + 5:30), GitHub may start late.
 on:
+  schedule:
+    - cron: "0 5-15/2 * * *"   # 10:30 AM, 12:30, 2:30, 4:30, 6:30, 8:30 PM IST
   workflow_dispatch:
 
 jobs:
