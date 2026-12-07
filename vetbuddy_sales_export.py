@@ -518,20 +518,24 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
 
 def push_master_copy(h: dict, drive: dict, local: Path) -> bool:
     """Replace the live copy with `local` (the master as it is now). Never fails the run:
-    if the copy is open somewhere, the next sync (every 30 min) tries again."""
+    if the copy is open somewhere, the 11:47 PM run brings it in step."""
     if not SP_MASTER_COPY_PATH:
         return False
-    try:
-        sp_put_file(h, drive["id"], local, SP_MASTER_COPY_PATH.strip("/"))
-        log.info("Live copy updated: %s", SP_MASTER_COPY_PATH)
-        return True
-    except Exception as e:  # noqa: BLE001
-        log.warning("Live copy NOT updated (open/locked?) - next sync tries again: %s", str(e)[:300])
-        return False
+    for attempt in range(1, 4):
+        try:
+            sp_put_file(h, drive["id"], local, SP_MASTER_COPY_PATH.strip("/"))
+            log.info("Live copy updated: %s", SP_MASTER_COPY_PATH)
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("Live copy NOT updated (try %d/3, open/locked?): %s", attempt, str(e)[:300])
+            if attempt < 3:
+                time.sleep(60)
+    log.warning("Live copy left as it was - the 11:47 PM run brings it in step")
+    return False
 
 
 def master_copy_sync() -> int:
-    """Every 30 min: if the master was saved after the live copy (by the export or by hand), copy it again."""
+    """If the master was saved after the live copy, copy it again (11:47 PM run, or manual --master-copy)."""
     if not (SP_ENABLED and SP_MASTER_PATH and SP_MASTER_COPY_PATH):
         log.error("SharePoint settings / SP_MASTER_PATH missing")
         return 1
@@ -783,6 +787,10 @@ def archive_main() -> int:
         except Exception as e:  # noqa: BLE001
             log.error("Master catch-up FAILED: %s", e)
             status = 1
+        try:   # the copy missed its refresh (it was open) -> bring it in step now
+            master_copy_sync()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Live copy check failed: %s", e)
     ok = retry("Archive", sharepoint_archive, 3, 30)
     if not ok:
         log.error("Archive FAILED")
