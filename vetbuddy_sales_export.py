@@ -494,8 +494,9 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
         if "412" in str(e):
             raise RuntimeError("Master was changed by someone during the update - will retry") from e
         if "423" in str(e) or "resourceLocked" in str(e) or "nameAlreadyExists" in str(e):
+            # 7 Dec 2026: show SharePoint's own reply too (lock, stale upload session, ...) to find the real cause
             raise RuntimeError("Master is open/locked by someone (desktop Excel or Excel for the web) "
-                               "- will retry in 2 minutes") from e
+                               f"- will retry in 2 minutes. SharePoint said: {str(e)[:400]}") from e
         raise
     log.info("Master updated in SharePoint: %s", path)
     for p in (src, dst):
