@@ -568,12 +568,13 @@ def main() -> int:
         log.error("SharePoint upload FAILED")
         status = 1
 
-    # 4. master workbook (the file can't be replaced while someone has it open: ~30 min of retries,
-    #    7 Dec 2026: every 2 minutes instead of every 5)
+    # 4. master workbook. SharePoint refuses to replace it while it is open anywhere (desktop Excel with AutoSave
+    #    keeps it locked even in the background). 7 Dec 2026: 3 tries (~6 min), then the job carries on and is NOT
+    #    marked failed - the 11:47 PM run (--archive) updates the master from the day's file when nobody has it open.
     if SP_ENABLED and SP_MASTER_PATH:
-        if not retry("Master update", lambda: sharepoint_update_master(rows, month), 15, 120):
-            log.error("Master update FAILED - the daily file is still in %s", SP_FOLDER)
-            status = 1
+        if not retry("Master update", lambda: sharepoint_update_master(rows, month), 3, 120):
+            log.warning("Master is open somewhere (locked) - NOT updated now. It will be updated tonight at "
+                        "11:47 PM from %s/%s (close the master in Excel by then).", SP_FOLDER, out.name)
     elif SP_ENABLED:
         log.warning("Master NOT updated: SP_MASTER_PATH is not set")
 
@@ -688,14 +689,62 @@ def backfill_pharmacy_main() -> int:
     return status
 
 
+def master_catchup() -> None:
+    """11:47 PM: if the morning run could not update the master (it was open/locked), update it now from the
+    newest VetBuddy file in SP_FOLDER. Skipped when the master was already saved after that file."""
+    h = {"Authorization": f"Bearer {graph_token()}"}
+    drive = sp_drive(h)
+    folder = SP_FOLDER.strip("/")
+    r = requests.get(f"{GRAPH}/drives/{drive['id']}/root:/{quote(folder)}:/children",
+                     params={"$top": "999"}, headers=h, timeout=60)
+    _check(r, f"Listing folder '{folder}'")
+    pat = re.compile(r"^VetBuddy_GoodsServices_MTD_(\d{4}-\d{2}-\d{2})_to_(\d{4}-\d{2}-\d{2})\.xlsx$")
+    files = sorted((i for i in r.json().get("value", []) if "file" in i and pat.match(i["name"])),
+                   key=lambda i: (pat.match(i["name"]).group(2), i.get("lastModifiedDateTime", "")))
+    if not files:
+        log.info("Master catch-up: no VetBuddy file in %s", folder)
+        return
+    daily = files[-1]
+    mdrive = sp_drive(h, SP_MASTER_SITE_URL, SP_MASTER_LIBRARY)
+    r = requests.get(f"{GRAPH}/drives/{mdrive['id']}/root:/{quote(SP_MASTER_PATH.strip('/'))}", headers=h, timeout=60)
+    _check(r, "Finding master")
+    if r.json().get("lastModifiedDateTime", "") >= daily.get("lastModifiedDateTime", ""):
+        log.info("Master catch-up: master already up to date (saved after %s)", daily["name"])
+        return
+    log.info("Master catch-up: master is older than %s - updating it now", daily["name"])
+    local = OUTPUT_DIR / "_master_work" / daily["name"]
+    local.parent.mkdir(parents=True, exist_ok=True)
+    with requests.get(f"{GRAPH}/drives/{drive['id']}/items/{daily['id']}/content", headers=h, stream=True, timeout=600) as resp:
+        _check(resp, f"Downloading {daily['name']}")
+        with open(local, "wb") as f:
+            for b in resp.iter_content(1 << 20):
+                f.write(b)
+    from openpyxl import load_workbook
+    wb = load_workbook(local, read_only=True, data_only=True)
+    rows = [list(x) for x in wb.worksheets[0].iter_rows(values_only=True)]
+    wb.close()
+    d_from = dt.date.fromisoformat(pat.match(daily["name"]).group(1))
+    month = (d_from.year, d_from.month)
+    if not retry("Master catch-up", lambda: sharepoint_update_master(rows, month), 10, 120):
+        raise RuntimeError("Master still open/locked at night - NOT updated (close it in Excel; it is tried again tomorrow)")
+    local.unlink(missing_ok=True)
+
+
 def archive_main() -> int:
     if not SP_ENABLED:
         log.error("SharePoint settings missing - cannot archive")
         return 1
+    status = 0
+    if SP_MASTER_PATH:   # first bring the master up to date (before the day's file is moved away)
+        try:
+            master_catchup()
+        except Exception as e:  # noqa: BLE001
+            log.error("Master catch-up FAILED: %s", e)
+            status = 1
     ok = retry("Archive", sharepoint_archive, 3, 30)
     if not ok:
         log.error("Archive FAILED")
-    return 0 if ok else 1
+    return max(status, 0 if ok else 1)
 
 
 def reload_month_main() -> int:
