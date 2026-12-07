@@ -512,7 +512,7 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
         raise
     log.info("Master updated in SharePoint: %s", path)
     push_master_copy(h, drive, dst)
-    push_gsheet(dst)
+    push_gsheet(dst, month)
     for p in (src, dst):
         p.unlink(missing_ok=True)
 
@@ -581,15 +581,23 @@ def _gs_call(payload: dict) -> dict:
     return {}
 
 
-def push_gsheet(local_master: Path) -> bool:
+def push_gsheet(local_master: Path, month: tuple = None) -> bool:
     """7 Dec 2026: Google Sheet copy of the master, GSHEET_YEAR rows only (all years are > 10M cells).
-    Rows are overwritten in place (the sheet is never empty), then extra rows at the bottom are removed.
+    With `month` (the month the routine just replaced) only the rows from that month's first row down
+    are sent - the rows above it are unchanged since the last push. Without it, everything is sent.
+    Rows are overwritten in place (the sheet is never empty), extra rows at the bottom are removed.
     Never fails the run."""
     if not (GSHEET_MASTER_URL and GSHEET_MASTER_TOKEN):
         log.info("Google Sheet copy skipped (GSHEET_MASTER_URL / GSHEET_MASTER_TOKEN not set)")
         return False
     try:
+        t0 = time.time()
         header, rows = master_sheet.extract_year(local_master, GSHEET_YEAR)
+        log.info("Google Sheet copy: %d rows of %d read from the master in %.0f s", len(rows), GSHEET_YEAR, time.time() - t0)
+        start = 0
+        if month and month[0] == GSHEET_YEAR:
+            start = next((i for i, r in enumerate(rows)
+                          if isinstance(r[1], dt.datetime) and (r[1].year, r[1].month) == month), len(rows))
 
         def cell(v):
             if isinstance(v, dt.datetime):
@@ -598,11 +606,14 @@ def push_gsheet(local_master: Path) -> bool:
                 return int(v)
             return v
         _gs_call({"action": "begin", "rows": len(rows), "cols": len(header), "header": header})
-        for i in range(0, len(rows), GSHEET_CHUNK):
+        for i in range(start, len(rows), GSHEET_CHUNK):
+            t1 = time.time()
             part = [[cell(v) for v in r] for r in rows[i:i + GSHEET_CHUNK]]
             _gs_call({"action": "rows", "start": i, "data": part})
+            log.info("Google Sheet copy: rows %d-%d sent (%.0f s)", i + 1, i + len(part), time.time() - t1)
         _gs_call({"action": "end", "rows": len(rows), "cols": len(header)})
-        log.info("Google Sheet copy updated: %d rows of %d", len(rows), GSHEET_YEAR)
+        log.info("Google Sheet copy updated: %d rows of %d (%d sent) in %.0f s",
+                 len(rows), GSHEET_YEAR, len(rows) - start, time.time() - t0)
         return True
     except Exception as e:  # noqa: BLE001
         log.warning("Google Sheet copy NOT updated: %s", str(e)[:300])
