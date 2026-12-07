@@ -40,9 +40,11 @@ var BM = {
 var PREFILL = [];   // [name, team, 'login1,login2']
 
 var T = { AG: 'Agent Wise Report', AP: 'Appointment Report', APL: 'Appointment List', CH: 'Charts',
-  AGT: 'Agents', LOG: 'Run Log', AD: 'Appt Data', LISTS: 'Lists' };
-var ORDER = [T.AG, T.AP, T.APL, T.CH, T.AGT, T.LOG, T.AD, T.LISTS];
-var HIDDEN = [T.AD, T.LISTS];
+  AGT: 'Agents', LOG: 'Run Log', AD: 'Appt Data', BC: 'Bills Cache', LISTS: 'Lists' };
+var ORDER = [T.AG, T.AP, T.APL, T.CH, T.AGT, T.LOG, T.AD, T.BC, T.LISTS];
+var HIDDEN = [T.AD, T.BC, T.LISTS];
+var BC_H = ['File', 'Phone|Date', 'Amount', 'Units (json)'];
+var LIMIT_MS = 240000;   // stop and continue in a fresh run after 4 minutes (Google stops a run at 6)
 var REPORTS = [T.AG, T.AP, T.APL, T.CH];
 
 var AD_H = ['Appt Date', 'Appt Time', 'Appointment ID', 'Created By', 'Client', 'Patient', 'Phone', 'Status', 'Status Group',
@@ -117,26 +119,32 @@ function bmContinue() {
     if (!st.from) st.from = d;
     var g = bmGraph_();
     var files = { ap: bmIndex_(bmList_(g, BM.AP_FOLDER, BM.AP_RE)), vb: bmVbFiles_(g) };
-    var bills = {};
+    var bills = {}, adSh = ss.getSheetByName(T.AD), ad = bmReadAd_(), byDay = {};
+    ad.forEach(function (r) { (byDay[r[A.D]] = byDay[r[A.D]] || []).push(r); });
+    var pause = function () {   // save what is done, carry on in a fresh run in 1 minute
+      bmWriteAd_(adSh, byDay);
+      p.setProperty('BM_CURSOR', d + '|' + mode); p.setProperty('BM_STATS', JSON.stringify(st));
+      ScriptApp.newTrigger('bmContinue').timeBased().after(60 * 1000).create();
+    };
     while (d <= y) {
-      if (Date.now() - t0 > 270000) {
-        p.setProperty('BM_CURSOR', d + '|' + mode); p.setProperty('BM_STATS', JSON.stringify(st));
-        ScriptApp.newTrigger('bmContinue').timeBased().after(60 * 1000).create();
-        return;
-      }
-      // appointments of d + bills of d
+      if (Date.now() - t0 > LIMIT_MS) { pause(); return; }
       var ait = files.ap[d];
       if (ait) {
         var mk = d.slice(0, 7);
-        if (!bills[mk]) bills[mk] = bmBills_(files.vb[mk]);
+        if (!bills[mk]) {
+          var bf = files.vb[mk];
+          if (bf && !bmBillsCached_(bf) && Date.now() - t0 > 60000) { pause(); return; }   // a big Sales Report file gets a fresh run
+          bills[mk] = bmBills_(bf);
+        }
         var appts = bmParseAp_(bmDownload_(ait).getBytes(), d, bills[mk]);
-        bmReplace_(ss.getSheetByName(T.AD), 0, d, d, appts, AD_H.length);
+        byDay[d] = appts;
         st.appts += appts.length;
         if (!bills[mk].has[d]) st.missing.push('bills ' + d);
       } else st.missing.push('appointments ' + d);
       st.days++;
       d = bmAdd_(d, 1);
     }
+    bmWriteAd_(adSh, byDay);
     p.deleteProperty('BM_CURSOR'); p.deleteProperty('BM_STATS');
     bmUpdateAgents_();
     var now = Utilities.formatDate(new Date(), BM.TZ, 'dd-MMM-yyyy hh:mm a');
@@ -239,9 +247,19 @@ function bmXlsx_() {
   if (!BM_XLSX_ || !BM_XLSX_.read) throw new Error('Could not load the Excel reader (SheetJS).');
   return BM_XLSX_;
 }
+// fast read: dense sheet, values only (no text formatting / styles)
 function bmAoa_(bytes) {
-  var X = bmXlsx_(), wb = X.read(Utilities.base64Encode(bytes), { type: 'base64', cellDates: false });
-  return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  var X = bmXlsx_(), wb = X.read(Utilities.base64Encode(bytes), { type: 'base64', dense: true, cellDates: false, cellText: false,
+    cellHTML: false, cellFormula: false, cellStyles: false, cellNF: false });
+  var ws = wb.Sheets[wb.SheetNames[0]], data = Array.isArray(ws) ? ws : (ws['!data'] || null);
+  if (!data) return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+  var out = [];
+  for (var i = 0; i < data.length; i++) {
+    var row = data[i], r = [];
+    if (row) for (var j = 0; j < row.length; j++) r.push(row[j] && row[j].v != null ? row[j].v : '');
+    out.push(r);
+  }
+  return out;
 }
 
 // =================================================================== reading the files
@@ -256,9 +274,37 @@ function bmSecs_(v) {
   var m = s.match(/^(\d+):(\d{1,2}):(\d{1,2})$/); if (m) return +m[1] * 3600 + +m[2] * 60 + +m[3];
   return Math.round(Number(s) || 0);
 }
+function bmBillsKey_(item) { return item.name + ' @ ' + item.lastModifiedDateTime; }
+function bmBillsCached_(item) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(T.BC);
+  return sh.getLastRow() > 1 && sh.getRange(2, 1).getValue() !== '' && sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().some(function (r) { return r[0] === bmBillsKey_(item); });
+}
+// bills of one Sales Report file, read once and kept in the hidden Bills Cache tab (one month per file)
 function bmBills_(item) {
   var o = { has: {}, by: {} };
   if (!item) return o;
+  var sh = SpreadsheetApp.getActive().getSheetByName(T.BC), key = bmBillsKey_(item), mk = item.name.match(BM.VB_RE)[1].slice(0, 7);
+  var n = sh.getLastRow() - 1, rows = n > 0 ? sh.getRange(2, 1, n, 4).getValues() : [], hit = false;
+  rows.forEach(function (r) {
+    if (r[0] !== key) return; hit = true;
+    if (r[1] === '#has') { String(r[3]).split(',').forEach(function (d) { if (d) o.has[d] = 1; }); return; }
+    o.by[r[1]] = { amt: Number(r[2]) || 0, units: JSON.parse(r[3] || '{}') };
+  });
+  if (hit) return o;
+  o = bmBillsRead_(item);
+  var keep = rows.filter(function (r) {   // other months stay; an older file of the same month goes
+    var m = String(r[0]).split(' @ ')[0].match(BM.VB_RE); return m && m[1].slice(0, 7) !== mk;
+  });
+  var add = [[key, '#has', 0, Object.keys(o.has).join(',')]];
+  Object.keys(o.by).forEach(function (k) { add.push([key, k, Math.round(o.by[k].amt), JSON.stringify(o.by[k].units)]); });
+  var all = keep.concat(add);
+  if (n > 0) sh.getRange(2, 1, n, 4).clearContent();
+  if (sh.getMaxRows() < all.length + 1) sh.insertRowsAfter(sh.getMaxRows(), all.length + 1 - sh.getMaxRows());
+  sh.getRange(2, 1, all.length, 4).setValues(all);
+  return o;
+}
+function bmBillsRead_(item) {
+  var o = { has: {}, by: {} };
   var aoa = bmAoa_(bmDownload_(item).getBytes()), h = -1;
   for (var i = 0; i < Math.min(aoa.length, 30); i++) if (String(aoa[i][0]).trim() === 'Sr No.') { h = i; break; }
   if (h < 0) throw new Error(item.name + ' is not a VetBuddy Goods & Services report (no "Sr No." header)');
@@ -325,6 +371,17 @@ function bmReplace_(sh, dcol, f, t, rows, w) {
   }
 }
 
+function bmWriteAd_(sh, byDay) {
+  var all = [];
+  Object.keys(byDay).sort().forEach(function (d) { all = all.concat(byDay[d]); });
+  var n = sh.getLastRow() - 1;
+  if (n > 0) sh.getRange(2, 1, n, AD_H.length).clearContent();
+  if (all.length) {
+    if (sh.getMaxRows() < all.length + 1) sh.insertRowsAfter(sh.getMaxRows(), all.length + 1 - sh.getMaxRows());
+    sh.getRange(2, 1, all.length, AD_H.length).setValues(all);
+  }
+}
+
 // =================================================================== tabs
 function bmEnsureTabs_() {
   var ss = SpreadsheetApp.getActive();
@@ -332,6 +389,7 @@ function bmEnsureTabs_() {
   var made = false;
   ORDER.forEach(function (n) { if (!ss.getSheetByName(n)) { ss.insertSheet(n, ss.getSheets().length); made = true; } });
   var s1 = ss.getSheetByName('Sheet1'); if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > ORDER.length) ss.deleteSheet(s1);
+  if (ss.getSheetByName(T.BC).getRange(1, 1).getValue() !== BC_H[0]) bmHeader_(ss.getSheetByName(T.BC), BC_H, 'A:B');
   if (!made && ss.getSheetByName(T.AD).getRange(1, 1).getValue() === AD_H[0]) return;
   bmHeader_(ss.getSheetByName(T.AD), AD_H, 'A:K'); ss.getSheetByName(T.AD).getRange('N:O').setNumberFormat('@');
   var ag = ss.getSheetByName(T.AGT);
