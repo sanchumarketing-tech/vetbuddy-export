@@ -6,10 +6,9 @@ name: Call Desk daily list
 # A step can still be re-run from here by hand (input "only").
 
 on:
-  schedule:
+  # schedule: removed
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30)
-    - cron: "40 23 * * *"   # 05:10 AM IST: early build (3 Dec 2026). GitHub often starts schedules 1-2 hours late, so the list is ready before the shift
-    - cron: "25 2 * * *"    # 07:55 AM IST (was 08:05; changed 20 Nov 2026)   (second pass: same list, tops it up)
   workflow_dispatch:
     inputs:
       day:

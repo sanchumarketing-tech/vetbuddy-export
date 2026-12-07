@@ -2,8 +2,8 @@ name: VetBuddy daily MTD export
 
 on:
   schedule:
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
-    - cron: "17 1 * * *"    # 06:47 AM IST  -> export, upload to SharePoint, refresh master sheet
     - cron: "17 18 * * *"   # 11:47 PM IST  -> move the day's file to the archive folder
   workflow_dispatch:
     inputs:

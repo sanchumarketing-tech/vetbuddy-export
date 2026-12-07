@@ -1,0 +1,122 @@
+name: Morning start (all morning robots)
+
+# 7 Dec 2026: GitHub starts this account's scheduled runs 2-9 hours late (the 06:47 export started at 2-3 PM,
+# or not at all), so the Call Desk list (needed by 7:50 AM) and the 9 AM sales report were missed.
+# Fix: the morning robots no longer have their own morning times. This one workflow is woken up many times
+# through the night; the FIRST wake-up after 00:20 AM IST starts all of them, every later wake-up that day
+# just stops (about 10 seconds). So however late GitHub is, one of the night wake-ups lands before the shift.
+#
+# Order (every robot works on YESTERDAY's data, so any time after midnight is fine):
+#   1. VetBuddy MTD export (sales file + Gofrugal + master), Lead Box, Runo, appointments (yesterday -> Sheet1),
+#      Corefactor database -> SharePoint masters             - all at once (separate systems)
+#   2. Reminder calls check                                    - after Runo and Corefactor (it reads their files)
+#   3. Call Desk daily list (build today's list)               - after all of the above
+#   4. VetBuddy deceased pets
+# The Gofrugal file needs the 7 shops synced past 11:59 PM; if they are not yet, "Gofrugal retry" keeps trying.
+# Run by hand (Run workflow) to start everything again; tick "force" to run even if it already ran today.
+
+on:
+  schedule:
+    # Times are UTC (IST = UTC + 5:30). Hourly wake-ups from 9:00 PM to 7:00 AM IST.
+    - cron: "30 15-23 * * *"
+    - cron: "30 0-1 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if the morning robots were already started today"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: morning-start
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      go: ${{ steps.c.outputs.go }}
+    steps:
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          now_min=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+          today=$(TZ=Asia/Kolkata date +%F)
+          if [ "$FORCE" = "true" ]; then echo "go=yes" >> "$GITHUB_OUTPUT"; echo "Forced by hand"; exit 0; fi
+          if [ "$now_min" -lt 20 ] || [ "$now_min" -ge 720 ]; then
+            echo "It is $(TZ=Asia/Kolkata date +%H:%M) IST - only between 00:20 AM and noon. Nothing to do."
+            echo "go=no" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          since=$(date -u -d "$today 00:00 +0530" +%Y-%m-%dT%H:%M:%SZ)
+          # did an earlier run today already start the robots? (its "start" job succeeded)
+          done=no
+          for id in $(gh api "repos/$REPO/actions/workflows/morning-start.yml/runs?per_page=30&created=>=$since" \
+                       --jq ".workflow_runs[] | select(.id != ${{ github.run_id }}) | .id"); do
+            if gh api "repos/$REPO/actions/runs/$id/jobs" --jq '.jobs[] | select(.name=="start" and .conclusion=="success") | .id' | grep -q .; then
+              done=yes; echo "Already started today by run $id"; break
+            fi
+          done
+          [ "$done" = yes ] && echo "go=no" >> "$GITHUB_OUTPUT" || echo "go=yes" >> "$GITHUB_OUTPUT"
+
+  start:
+    needs: check
+    if: needs.check.outputs.go == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          ist() { TZ=Asia/Kolkata date +%H:%M; }
+          # start a workflow and print its run id
+          start() {   # start <file> [extra -f args...]
+            local f=$1; shift
+            local t0; t0=$(date -u -d '-20 sec' +%Y-%m-%dT%H:%M:%SZ)
+            gh api -X POST "repos/$REPO/actions/workflows/$f/dispatches" -f ref=main "$@" >/dev/null || { echo "x"; return; }
+            for i in $(seq 1 20); do
+              sleep 6
+              id=$(gh api "repos/$REPO/actions/workflows/$f/runs?per_page=5&event=workflow_dispatch&created=>=$t0" --jq '.workflow_runs[0].id // empty')
+              [ -n "$id" ] && { echo "$id"; return; }
+            done
+            echo "x"
+          }
+          # wait for runs to finish (max ~25 min each), print results
+          wait_runs() {
+            for id in "$@"; do
+              [ "$id" = x ] && continue
+              for i in $(seq 1 100); do
+                s=$(gh api "repos/$REPO/actions/runs/$id" --jq '.status+" "+(.conclusion // "")+" "+.name')
+                case "$s" in completed*) echo "$(ist)  $s"; break;; esac
+                sleep 15
+              done
+            done
+          }
+          echo "$(ist) IST - starting the morning robots"
+          EXPORT=$(start vetbuddy-daily.yml -f 'inputs[task]=export')
+          LEADS=$(start leadbox-api-daily.yml)
+          RUNO=$(start runo-daily.yml)
+          APPT=$(start appointments-daily.yml)
+          COREF=$(start corefactor-db-daily.yml)
+          echo "export=$EXPORT leadbox=$LEADS runo=$RUNO appointments=$APPT corefactor=$COREF"
+          wait_runs "$RUNO" "$COREF"
+          REM=$(start reminder-calls-daily.yml)
+          wait_runs "$LEADS" "$APPT" "$REM"
+          CD=$(start calldesk-daily.yml)
+          wait_runs "$CD"
+          DEC=$(start deceased-daily.yml)
+          echo "$(ist) IST - done (export $EXPORT and deceased $DEC finish on their own)"
+          for v in "$EXPORT" "$LEADS" "$RUNO" "$APPT" "$COREF" "$REM" "$CD" "$DEC"; do
+            [ "$v" = x ] && { echo "::error::a robot could not be started"; exit 1; }
+          done
+          s=$(gh api "repos/$REPO/actions/runs/$CD" --jq '.conclusion')
+          [ "$s" = success ] || { echo "::error::Call Desk list: $s"; exit 1; }

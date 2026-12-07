@@ -7,9 +7,9 @@ name: Runo daily MTD call logs
 #     replaced, "Date" and "Month" formulas dragged down. Older months are never touched.
 
 on:
-  schedule:
+  # schedule: removed
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
-    - cron: "43 1 * * *"    # 07:13 AM IST
   workflow_dispatch:
     inputs:
       from:

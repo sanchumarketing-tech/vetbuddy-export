@@ -8,9 +8,9 @@ name: Corefactor daily Lead Box (API key)
 # still saved. Uses the COREFACTOR_LEADBOX_API_KEY secret. Replaces leadbox-daily.yml (session id).
 
 on:
-  schedule:
+  # schedule: removed
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
-    - cron: "33 1 * * *"    # 07:03 AM IST -> leads created yesterday (after the call logs run)
   workflow_dispatch:
     inputs:
       date:

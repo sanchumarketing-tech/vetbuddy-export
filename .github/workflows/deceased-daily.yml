@@ -6,8 +6,8 @@ name: VetBuddy deceased pets (month to date)
 # All deceased pets also go to calldesk.deceased_pets, so the Call Desk never calls about them.
 
 on:
-  schedule:
-    - cron: "1 2 * * *"      # 07:31 AM IST
+  # schedule: removed
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
   workflow_dispatch:
     inputs:
       mode:

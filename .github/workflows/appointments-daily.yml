@@ -11,8 +11,8 @@ name: VetBuddy daily Appointment Status
 
 on:
   schedule:
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
-    - cron: "53 1 * * *"    # 07:23 AM IST -> yesterday's appointments -> Sheet1
     - cron: "31 7 * * *"    # 01:01 PM IST -> today's appointments so far -> Next day
   workflow_dispatch:
     inputs:

@@ -7,8 +7,8 @@ name: Corefactor from the database (webhook) -> SharePoint masters
 # agent names from calldesk.cf_agent_numbers.
 
 on:
-  schedule:
-    - cron: "10 2 * * *"    # 07:40 AM IST
+  # schedule: removed
+    # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
   workflow_dispatch:
     inputs:
       date:

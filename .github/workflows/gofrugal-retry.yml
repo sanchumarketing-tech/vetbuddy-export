@@ -8,7 +8,10 @@ name: Gofrugal retry (data sync checkpoint)
 
 on:
   schedule:
-    - cron: "45 2 * * *"    # 08:15 AM IST
+    # 7 Dec 2026: GitHub starts schedules 2-9 h late, so many tries instead of one at 08:15 AM IST.
+    # Each try stops at once when today's Gofrugal file is already there.
+    - cron: "0,30 21-23 * * *"
+    - cron: "0,30 0-3 * * *"
   workflow_dispatch:
 
 concurrency:
