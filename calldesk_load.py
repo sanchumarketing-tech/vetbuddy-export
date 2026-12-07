@@ -373,6 +373,24 @@ def main(argv=None) -> int:
                 conn.rollback()
                 failed.append(name)
                 log.error("%s failed: %s", name, e, exc_info=True)
+        if "appointments" not in failed and (not a.only or "appointments" in a.only):
+            # 7 Dec 2026 (sql/64): customers with a VetBuddy appointment coming up come off today's lists (untouched rows),
+            # and the lists are topped up again. Skipped quietly if sql/64 is not in the database yet.
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("set local statement_timeout = '15min'")
+                    cur.execute("select to_regprocedure('calldesk.drop_booked(date)') is not null")
+                    if cur.fetchone()[0]:
+                        cur.execute("select calldesk.drop_booked(%s)", (today,))
+                        dropped = cur.fetchone()[0]
+                        log.info("Booked customers off today's lists: %s", json.dumps(dropped))
+                        if (dropped or {}).get("removed_from_lists"):
+                            cur.execute("select calldesk.rebalance_today(%s, true)", (today,))
+                            log.info("Topped up after that: %s", json.dumps(cur.fetchone()[0]))
+                conn.commit()
+            except Exception as e:  # noqa: BLE001
+                conn.rollback()
+                log.error("Booked-customer check failed (lists unchanged): %s", e)
         if a.only and "rebalance" in a.only:
             # 24 Nov 2026: agents added after the morning build get numbers; everyone topped up / trimmed to target
             # (untouched rows only - what agents already worked on stays with them)
