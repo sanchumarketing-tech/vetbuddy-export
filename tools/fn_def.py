@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Read-only: definition of public.cf_sheet_feed (long tokens masked) + its token table row counts."""
-import sys, re
+"""Read-only: cf_live_raw flow (counts only) + sheet_feed setting present."""
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sql as vs  # noqa: E402
 con = vs.connect(); cur = con.cursor()
-cur.execute("select pg_get_functiondef('public.cf_sheet_feed(text,bigint,integer)'::regprocedure)")
-src = cur.fetchone()[0]
-print(re.sub(r"'[A-Za-z0-9_\-]{16,}'", "'***'", src))
+for q in ["select received_at::date, kind, saved, count(*), max(id) from calldesk.cf_live_raw where received_at >= now() - interval '16 days' group by 1,2,3 order by 1,2,3",
+          "select key, value ? 'token', jsonb_object_keys(value) from calldesk.settings where key = 'sheet_feed'",
+          "select column_name from information_schema.columns where table_schema='calldesk' and table_name='cf_live_raw'"]:
+    try:
+        cur.execute(q)
+        for r in cur.fetchall(): print("ROW", r)
+    except Exception as e:
+        con.rollback(); print("ERR", str(e).split("\n")[0])
