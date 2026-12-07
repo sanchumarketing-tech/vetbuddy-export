@@ -59,6 +59,9 @@ jobs:
           GOFRUGAL_SYNC_PASS: ${{ secrets.GOFRUGAL_SYNC_PASS }}
           GOFRUGAL_HQ_PASS: ${{ secrets.GOFRUGAL_HQ_PASS }}
           RELOAD_MONTH: ${{ inputs.month }}
+          # Google Sheet copy of the master (2026 rows), refreshed after each master update
+          GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
+          GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
         run: |
           if [ "$TASK" = "archive" ]; then
             python vetbuddy_sales_export.py --archive

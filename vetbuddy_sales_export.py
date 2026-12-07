@@ -512,6 +512,7 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
         raise
     log.info("Master updated in SharePoint: %s", path)
     push_master_copy(h, drive, dst)
+    push_gsheet(dst)
     for p in (src, dst):
         p.unlink(missing_ok=True)
 
@@ -553,6 +554,67 @@ def master_copy_sync() -> int:
     local = OUTPUT_DIR / "_master_work" / "master_copy.xlsx"
     sp_download_master(h, drive, local)
     ok = push_master_copy(h, drive, local)
+    local.unlink(missing_ok=True)
+    return 0 if ok else 1
+
+
+GSHEET_MASTER_URL = os.environ.get("GSHEET_MASTER_URL", "")      # Apps Script web app (gsheet/master_2026/Code.gs)
+GSHEET_MASTER_TOKEN = os.environ.get("GSHEET_MASTER_TOKEN", "")
+GSHEET_YEAR = int(os.environ.get("GSHEET_YEAR", "2026"))
+GSHEET_CHUNK = 4000
+
+
+def _gs_call(payload: dict) -> dict:
+    payload = dict(payload, token=GSHEET_MASTER_TOKEN)
+    for attempt in range(1, 4):
+        try:
+            r = requests.post(GSHEET_MASTER_URL, json=payload, timeout=330)
+            j = r.json()
+            if j.get("ok"):
+                return j
+            raise RuntimeError(j.get("error") or r.text[:300])
+        except Exception as e:  # noqa: BLE001
+            if attempt == 3:
+                raise
+            log.warning("Google Sheet call %s failed (try %d/3): %s", payload.get("action"), attempt, str(e)[:200])
+            time.sleep(20)
+    return {}
+
+
+def push_gsheet(local_master: Path) -> bool:
+    """7 Dec 2026: Google Sheet copy of the master, GSHEET_YEAR rows only (all years are > 10M cells).
+    Rows are overwritten in place (the sheet is never empty), then extra rows at the bottom are removed.
+    Never fails the run."""
+    if not (GSHEET_MASTER_URL and GSHEET_MASTER_TOKEN):
+        log.info("Google Sheet copy skipped (GSHEET_MASTER_URL / GSHEET_MASTER_TOKEN not set)")
+        return False
+    try:
+        header, rows = master_sheet.extract_year(local_master, GSHEET_YEAR)
+
+        def cell(v):
+            if isinstance(v, dt.datetime):
+                return "@D" + v.strftime("%Y-%m-%dT%H:%M:%S")
+            if isinstance(v, float) and v.is_integer() and abs(v) < 1e15:
+                return int(v)
+            return v
+        _gs_call({"action": "begin", "rows": len(rows), "cols": len(header), "header": header})
+        for i in range(0, len(rows), GSHEET_CHUNK):
+            part = [[cell(v) for v in r] for r in rows[i:i + GSHEET_CHUNK]]
+            _gs_call({"action": "rows", "start": i, "data": part})
+        _gs_call({"action": "end", "rows": len(rows), "cols": len(header)})
+        log.info("Google Sheet copy updated: %d rows of %d", len(rows), GSHEET_YEAR)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("Google Sheet copy NOT updated: %s", str(e)[:300])
+        return False
+
+
+def gsheet_sync_main() -> int:
+    """Manual / first fill: download the master and push it to the Google Sheet."""
+    h = {"Authorization": f"Bearer {graph_token()}"}
+    local = OUTPUT_DIR / "_master_work" / "master_gs.xlsx"
+    sp_download_master(h, sp_drive(h, SP_MASTER_SITE_URL, SP_MASTER_LIBRARY), local)
+    ok = push_gsheet(local)
     local.unlink(missing_ok=True)
     return 0 if ok else 1
 
@@ -865,6 +927,8 @@ def backfill_main() -> int:
 
 
 if __name__ == "__main__":
+    if "--gsheet" in sys.argv:
+        sys.exit(gsheet_sync_main())
     if "--master-copy" in sys.argv:
         sys.exit(master_copy_sync())
     if "--gofrugal-only" in sys.argv:

@@ -408,3 +408,59 @@ def update_master_file(src_path: Path, dst_path: Path, rows: list, month: tuple)
     tmp.unlink()
     zin.close()
     return stats
+
+
+# ---------------------------------------------------------------- 2026 copy for Google Sheets
+_CELL_ALL_RE = re.compile(rb'<c r="([A-Z]+)\d+"([^>]*?)(?:/>|>(.*?)</c>)', re.S)
+
+
+def _col_index(col: str) -> int:
+    n = 0
+    for ch in col:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def extract_year(path: Path, year: int) -> tuple:
+    """(header, rows) of the master for one year (column B date), A..AY, in master order.
+    Numbers stay numbers; dates in B and AX come back as datetime."""
+    z = zipfile.ZipFile(path)
+    part, ss = _sheet_part(z), shared_strings(z)
+    ncols = _col_index(AY) + 1
+    header, rows = None, []
+    for kind, row in stream_sheet(z, part):
+        if kind != "row":
+            continue
+        if header is None:
+            header = [str(cell_value(row, col_letter(i), ss) or "") for i in range(ncols)]
+            continue
+        ym = row_month(row)
+        if not ym or ym[0] != year:
+            continue
+        vals = [None] * ncols
+        for m in _CELL_ALL_RE.finditer(row):
+            i = _col_index(m.group(1).decode())
+            if i >= ncols or not m.group(3):
+                continue
+            attrs, inner = m.group(2) or b"", m.group(3)
+            if b't="s"' in attrs:
+                v = _V_RE.search(inner)
+                vals[i] = ss[int(v.group(1))] if v else None
+            elif b't="inlineStr"' in attrs or b't="str"' in attrs:
+                t = _T_RE.search(inner) or _V_RE.search(inner)
+                vals[i] = _unescape(t.group(1)) if t else None
+            else:
+                v = _V_RE.search(inner)
+                if v:
+                    try:
+                        vals[i] = float(v.group(1))
+                    except ValueError:
+                        vals[i] = _unescape(v.group(1))
+        b = vals[1]
+        if isinstance(b, float):
+            d = EPOCH + dt.timedelta(seconds=round(b * 86400))
+            vals[1] = d
+            vals[ncols - 2] = dt.datetime(d.year, d.month, d.day)   # AX = INT(B)
+        rows.append(vals)
+    z.close()
+    return header, rows

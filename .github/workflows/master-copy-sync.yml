@@ -1,10 +1,16 @@
-name: Master live copy sync
+name: Master copy refresh (Google Sheet / Excel copy)
 
 # 7 Dec 2026: keeps "Vetbuddy Master Data 2 - Live Copy.xlsx" (next to the master) the same as the master.
 # The copy is refreshed by the routine itself, right after each master update (morning run and 11:47 PM run).
 # No schedule here (7 Dec 2026: no hand edits to the master) - manual run only, if ever needed.
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "What to refresh"
+        type: choice
+        options: [google_sheet, excel_copy]
+        default: google_sheet
 
 concurrency:
   group: master-copy-sync
@@ -36,4 +42,11 @@ jobs:
           SP_MASTER_SITE_URL: ${{ vars.SP_MASTER_SITE_URL }}
           SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
           SP_MASTER_COPY_PATH: ${{ vars.SP_MASTER_COPY_PATH }}
-        run: python vetbuddy_sales_export.py --master-copy
+          GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
+          GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
+        run: |
+          if [ "${{ inputs.target }}" = "excel_copy" ]; then
+            python vetbuddy_sales_export.py --master-copy
+          else
+            python vetbuddy_sales_export.py --gsheet
+          fi
