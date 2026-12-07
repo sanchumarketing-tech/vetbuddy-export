@@ -444,7 +444,7 @@ function bmSetupFilters_(sh, name) {
     if (rule) cell.setDataValidation(rule);
   });
   sh.getRange(3, 1).setValue('FILTERS  (change the yellow cells - the whole sheet updates)').setFontWeight('bold').setFontColor(C.title);
-  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 20);
+  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 105);
   for (var c = 4; c <= 26; c++) sh.setColumnWidth(c, 105);
 }
 function bmFilterVals_(sh, name) {
@@ -484,6 +484,12 @@ function bmWho_(info, src, id) {
 function bmUpdateAgents_() {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(T.AGT), n = sh.getLastRow() - 1;
   var cur = n > 0 ? sh.getRange(2, 1, n, 7).getValues() : [], idx = {}, learnt = JSON.parse(PropertiesService.getScriptProperties().getProperty('BM_NAMES') || '{}');
+  // rows left by older versions of this script (not 'VetBuddy login' / 'Corefactor number') are dropped
+  cur = cur.filter(function (r) { return r[0] === SRC_VB || r[0] === SRC_CF; });
+  // every backend agent's VetBuddy logins are always there (Include = Yes), whatever the tab had before
+  var have = {}; cur.forEach(function (r) { if (r[0] === SRC_VB) have[String(r[1]).toLowerCase()] = 1; });
+  PREFILL.forEach(function (a) { String(a[2] || '').split(',').forEach(function (l) { l = l.trim(); if (l && !have[l.toLowerCase()]) { cur.push([SRC_VB, l, a[0], a[1], 'Yes', 0, '']); have[l.toLowerCase()] = 1; } }); });
+  if (n > 0) sh.getRange(2, 1, n, 7).clearContent();
   cur.forEach(function (r, i) { idx[(r[0] === SRC_VB ? 'V|' + String(r[1]).toLowerCase() : 'C|' + r[1])] = i; });
   var from = bmAdd_(bmYesterday_(), -29), cnt = {}, seen = {}, raw = {};
   bmReadAd_().forEach(function (r) {
