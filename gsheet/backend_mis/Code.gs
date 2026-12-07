@@ -1,12 +1,11 @@
 /* ===================================================================
    BACKEND MIS REPORT  (day -1, no database)                                       7 Dec 2026
-   Agent-wise backend report from three SharePoint files (Sales Reports Sanchu library, SalesTeam site):
-     Call Log Archive /            Corefactor_CallLogs_<day>.csv              every backend call of that day
+   Agent-wise backend report (appointments booked, VetBuddy status, visited, revenue) from two SharePoint files
+   (Sales Reports Sanchu library, SalesTeam site). Corefactor call data is NOT used.
      Appointment Status Archive /  VetBuddy_AppointmentStatus_<day>.xlsx      every VetBuddy appointment of that day + status
      CRM Upload (or CRM Archive) / VetBuddy_GoodsServices_MTD_<from>_to_<to>.xlsx   the Sales Report file (bills)
-   Report tabs: Agent Wise Report, Appointment Report, Appointment List, Inbound Report, Outbound Report,
-                Inbound Hourly, Outbound Hourly, Not Connected List, Charts.   Change the yellow cells - the tab rebuilds.
-   Agents tab:  who is who - Corefactor agent numbers and VetBuddy logins ("Created By") -> agent name and team.
+   Report tabs: Agent Wise Report, Appointment Report, Appointment List, Charts.   Change the yellow cells - the tab rebuilds.
+   Agents tab:  who is who - VetBuddy logins ("Created By") -> agent name and team (backend agents filled in).
                 Include = No keeps an ID out of every report (front-desk logins are No by default).
 
    Rules
@@ -14,67 +13,47 @@
      Status from VetBuddy: Completed (Check Out / Completed), No Show, Cancelled, Others (waiting / attending / pending).
    - Visited = that customer (phone) has a VetBuddy bill on the appointment day (Sales Report file).
      Revenue = Net Sales - Net Return of those bills, split by the Billed Clinic (same as the Sales Report units).
-   - Calls: Corefactor agent number -> agent. Busy Line Missed = "Unreachable (Agent)" (no agent free);
-     Actual Missed = "Unanswered (Agent)". Callback status = first answered call with that customer up to the end of the next day.
-   - Day -1: every morning yesterday is added and the day before is recalculated (its callbacks / late files).
+   - Day -1: every morning yesterday is added and the day before is recalculated (late files / late bills).
      If yesterday's files are not in SharePoint yet, it tries again every hour until 6 PM.
 
    OWNER SETUP (once):
      1. Extensions > Apps Script > paste this file > Save > reload the sheet.
      2. Menu Backend MIS > 1. Set SharePoint login (the same Azure app values as the Sales Report sheet) > Allow.
-     3. Menu Backend MIS > 2. Full rebuild (every day since 5 Nov 2026).
+     3. Menu Backend MIS > 2. Full rebuild (every day since 1 Nov 2026).
      4. Menu Backend MIS > 3. Turn ON daily refresh (9:30 AM).
    =================================================================== */
 
 var BM = {
   TZ: 'Asia/Kolkata',
-  START: '2026-11-05',
+  START: '2026-11-01',
   SITE: 'sanchuhospital.sharepoint.com:/sites/SalesTeam',
   LIBRARY: 'Sales Reports Sanchu',
-  CF_FOLDER: 'Call Log Archive',
   AP_FOLDER: 'Appointment Status Archive',
   VB_FOLDERS: ['CRM Upload', 'CRM Archive'],
-  CF_RE: /^Corefactor_CallLogs_(\d{4}-\d{2}-\d{2})\.csv$/i,
   AP_RE: /^VetBuddy_AppointmentStatus_(\d{4}-\d{2}-\d{2})\.xlsx$/i,
   VB_RE: /^VetBuddy_GoodsServices_MTD_(\d{4}-\d{2}-\d{2})_to_(\d{4}-\d{2}-\d{2})\.xlsx$/i,
   SHEETJS: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
   RUN_HOUR: 9, RUN_MIN: 30, LAST_RETRY_HOUR: 18,
   FONT: 'Arial'
 };
-// first agent list (Call Desk agents and their VetBuddy logins); Corefactor numbers are learnt from the call logs
+// backend agents and their VetBuddy logins (from the Call Desk agent list)
 var PREFILL = [];   // [name, team, 'login1,login2']
 
-var T = {
-  AG: 'Agent Wise Report', AP: 'Appointment Report', APL: 'Appointment List', IN: 'Inbound Report', OUT: 'Outbound Report',
-  INH: 'Inbound Hourly', OUTH: 'Outbound Hourly', NC: 'Not Connected List', CH: 'Charts',
-  AGT: 'Agents', LOG: 'Run Log', AGG: 'Agg', MD: 'Missed Data', AD: 'Appt Data', CALLS: 'Calls', LISTS: 'Lists'
-};
-var ORDER = [T.AG, T.AP, T.APL, T.IN, T.OUT, T.INH, T.OUTH, T.NC, T.CH, T.AGT, T.LOG, T.AGG, T.MD, T.AD, T.CALLS, T.LISTS];
-var HIDDEN = [T.AGG, T.MD, T.AD, T.CALLS, T.LISTS];
-var REPORTS = [T.AG, T.AP, T.APL, T.IN, T.OUT, T.INH, T.OUTH, T.NC, T.CH];
+var T = { AG: 'Agent Wise Report', AP: 'Appointment Report', APL: 'Appointment List', CH: 'Charts',
+  AGT: 'Agents', LOG: 'Run Log', AD: 'Appt Data', LISTS: 'Lists' };
+var ORDER = [T.AG, T.AP, T.APL, T.CH, T.AGT, T.LOG, T.AD, T.LISTS];
+var HIDDEN = [T.AD, T.LISTS];
+var REPORTS = [T.AG, T.AP, T.APL, T.CH];
 
-var AGG_H = ['Date', 'Hour', 'Agent ID', 'Inbound Calls', 'Inbound Answered', 'Inbound Missed', 'Busy Missed', 'Actual Missed',
-  'B 5min', 'B 1hr', 'B Same Day', 'B Next Day', 'B Not Called', 'B Not Answered',
-  'A 5min', 'A 1hr', 'A Same Day', 'A Next Day', 'A Not Called', 'A Not Answered',
-  'Inbound Talk (s)', 'Outbound Calls', 'Outbound Connected', 'Outbound Talk (s)'];
-var M = { IN: 0, ANS: 1, MISS: 2, BUSY: 3, ACT: 4, B5: 5, B1: 6, BS: 7, BN: 8, BNC: 9, BNA: 10, A5: 11, A1: 12, AS: 13, AN: 14, ANC: 15, ANA: 16,
-  ITALK: 17, OUT: 18, CONN: 19, OTALK: 20, N: 21 };
-var MD_H = ['Call Id', 'Date', 'Missed At', 'Hour', 'Agent ID', 'Customer Phone', 'Customer Name', 'Type', 'Slab', 'Callback Attempts',
-  'First Callback Attempt At', 'Customer Called Again - Answered At', 'Our Callback - Answered At', 'Connected At'];
 var AD_H = ['Appt Date', 'Appt Time', 'Appointment ID', 'Created By', 'Client', 'Patient', 'Phone', 'Status', 'Status Group',
   'Appointment Type', 'Clinic', 'Visited', 'Bill Amount', 'Billed Unit', 'Creation Time'];
 var A = { D: 0, TM: 1, ID: 2, BY: 3, CL: 4, PT: 5, PH: 6, ST: 7, SG: 8, TY: 9, UN: 10, VIS: 11, AMT: 12, BU: 13, CR: 14 };
-var CALLS_H = ['Id', 'Call At', 'Date', 'Hour', 'Dir', 'Answered', 'Status', 'Agent ID', 'Phone', 'Name', 'Talk (s)'];
 var AGT_H = ['Source', 'ID', 'Agent Name (edit)', 'Team (edit)', 'Include (Yes / No)', 'Records (last 30 days)', 'Last Seen'];
 var SRC_CF = 'Corefactor number', SRC_VB = 'VetBuddy login';
 
 var PERIODS = ['Yesterday', 'Last 7 days', 'This month', 'Last month', 'All data', 'Custom range'];
-var SHOW_NC = ['Not connected only', 'All missed calls'];
 var SG = ['Completed', 'No Show', 'Cancelled', 'Others'];
 var ALL_AG = 'All agents';
-var SLAB = { '5M': 'Connected within 5 min', '1H': 'Connected within 1 hour', 'SD': 'Connected same day', 'ND': 'Connected next day',
-  'NC': 'Not Called', 'NA': 'Not Answered (Callback Tried)' };
-var REASON = { B: 'Busy - no agent free', A: 'Actual - agent did not answer' };
 var C = { title: '#1f3864', head: '#1f4e78', headTxt: '#ffffff', sec: '#d9e1f2', yellow: '#fff2cc', total: '#e2efda', note: '#595959', band: '#f7f9fc' };
 var IND_FMT = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;##,##0';
 
@@ -82,7 +61,7 @@ var IND_FMT = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;##,##0';
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Backend MIS')
     .addItem('1. Set SharePoint login', 'bmSetLogin')
-    .addItem('2. Full rebuild (every day since 5 Nov 2026)', 'bmFullRebuild')
+    .addItem('2. Full rebuild (every day since 1 Nov 2026)', 'bmFullRebuild')
     .addItem('3. Turn ON daily refresh (9:30 AM)', 'bmDailyOn')
     .addSeparator()
     .addItem('Refresh now (yesterday + day before)', 'bmRefreshNow')
@@ -105,14 +84,14 @@ function bmSetLogin() {
     if (v) p.setProperty(keys[i][0], v);
   }
   bmEnsureTabs_();
-  try { var g = bmGraph_(); var n = bmList_(g, BM.CF_FOLDER, BM.CF_RE).length; ui.alert('SharePoint login works. Corefactor call log files found: ' + n); }
+  try { var g = bmGraph_(); var n = bmList_(g, BM.AP_FOLDER, BM.AP_RE).length; ui.alert('SharePoint login works. Appointment Status files found: ' + n); }
   catch (e) { ui.alert('SharePoint login did NOT work:\n' + e.message); }
 }
 
 function bmFullRebuild() {
   bmEnsureTabs_();
   var ss = SpreadsheetApp.getActive();
-  [T.AGG, T.MD, T.AD, T.CALLS].forEach(function (n) { var sh = ss.getSheetByName(n); if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent(); });
+  [T.AD].forEach(function (n) { var sh = ss.getSheetByName(n); if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent(); });
   bmStart_(BM.START, 'FULL REBUILD');
 }
 function bmRefreshNow() { bmDaily(); try { SpreadsheetApp.getActive().toast('Backend MIS refreshed', 'Backend MIS', 5); } catch (e) {} }
@@ -134,31 +113,17 @@ function bmContinue() {
     if (!cur[0]) return;
     bmEnsureTabs_();
     var t0 = Date.now(), y = bmYesterday_(), d = cur[0], mode = cur[1] || 'DAILY';
-    var st = JSON.parse(p.getProperty('BM_STATS') || '{"from":"","days":0,"calls":0,"appts":0,"missing":[]}');
+    var st = JSON.parse(p.getProperty('BM_STATS') || '{"from":"","days":0,"appts":0,"missing":[]}');
     if (!st.from) st.from = d;
     var g = bmGraph_();
-    var files = { cf: bmIndex_(bmList_(g, BM.CF_FOLDER, BM.CF_RE)), ap: bmIndex_(bmList_(g, BM.AP_FOLDER, BM.AP_RE)), vb: bmVbFiles_(g) };
-    var store = bmReadCalls_(), names = {}, bills = {};
+    var files = { ap: bmIndex_(bmList_(g, BM.AP_FOLDER, BM.AP_RE)), vb: bmVbFiles_(g) };
+    var bills = {};
     while (d <= y) {
       if (Date.now() - t0 > 270000) {
-        bmWriteCalls_(store, d);
         p.setProperty('BM_CURSOR', d + '|' + mode); p.setProperty('BM_STATS', JSON.stringify(st));
-        bmLearnNames_(names);
         ScriptApp.newTrigger('bmContinue').timeBased().after(60 * 1000).create();
         return;
       }
-      // calls of d and d+1 (callbacks up to the end of the next day)
-      [d, bmAdd_(d, 1)].forEach(function (x) {
-        if (x > y || store.loaded[x]) return;
-        var it = files.cf[x];
-        if (!it) { store.loaded[x] = 'missing'; return; }
-        store.byDay[x] = bmParseCf_(bmDownload_(it).getDataAsString(), names); store.loaded[x] = 'ok';
-      });
-      if (store.loaded[d] === 'missing') st.missing.push('calls ' + d);
-      var res = bmComputeCalls_(d, (store.byDay[d] || []).concat(store.byDay[bmAdd_(d, 1)] || []));
-      bmReplace_(ss.getSheetByName(T.AGG), 0, d, d, res.agg, AGG_H.length);
-      bmReplace_(ss.getSheetByName(T.MD), 1, d, d, res.missed, MD_H.length);
-      st.calls += (store.byDay[d] || []).length;
       // appointments of d + bills of d
       var ait = files.ap[d];
       if (ait) {
@@ -170,25 +135,22 @@ function bmContinue() {
         if (!bills[mk].has[d]) st.missing.push('bills ' + d);
       } else st.missing.push('appointments ' + d);
       st.days++;
-      delete store.byDay[bmAdd_(d, -1)]; delete store.loaded[bmAdd_(d, -1)];
       d = bmAdd_(d, 1);
     }
-    bmWriteCalls_(store, bmAdd_(y, -1));
-    bmLearnNames_(names);
     p.deleteProperty('BM_CURSOR'); p.deleteProperty('BM_STATS');
     bmUpdateAgents_();
     var now = Utilities.formatDate(new Date(), BM.TZ, 'dd-MMM-yyyy hh:mm a');
     var miss = st.missing.filter(function (x) { return x.indexOf(y) >= 0; });
-    p.setProperty('BM_LAST', JSON.stringify({ at: now, upto: y, days: st.days, calls: st.calls, appts: st.appts, missing: miss.join(', ') }));
+    p.setProperty('BM_LAST', JSON.stringify({ at: now, upto: y, days: st.days, appts: st.appts, missing: miss.join(', ') }));
     bmRebuildAll_();
-    ss.getSheetByName(T.LOG).appendRow([now, mode, bmFmtD_(st.from) + ' to ' + bmFmtD_(y), st.days, st.calls, st.appts,
+    ss.getSheetByName(T.LOG).appendRow([now, mode, bmFmtD_(st.from) + ' to ' + bmFmtD_(y), st.days, st.appts,
       st.missing.length ? 'Not in SharePoint yet: ' + st.missing.slice(-12).join(', ') : 'OK']);
     // yesterday's files late -> try again in an hour (until 6 PM)
     if (mode === 'DAILY' && miss.length && Number(Utilities.formatDate(new Date(), BM.TZ, 'H')) < BM.LAST_RETRY_HOUR) {
       bmClearTrig_('bmRetry'); ScriptApp.newTrigger('bmRetry').timeBased().after(60 * 60 * 1000).create();
     }
   } catch (e) {
-    ss.getSheetByName(T.LOG).appendRow([Utilities.formatDate(new Date(), BM.TZ, 'dd-MMM-yyyy hh:mm a'), 'ERROR', '', '', '', '', String(e.message || e).slice(0, 400)]);
+    ss.getSheetByName(T.LOG).appendRow([Utilities.formatDate(new Date(), BM.TZ, 'dd-MMM-yyyy hh:mm a'), 'ERROR', '', '', '', String(e.message || e).slice(0, 400)]);
     throw e;
   } finally { lock.releaseLock(); }
 }
@@ -294,32 +256,6 @@ function bmSecs_(v) {
   var m = s.match(/^(\d+):(\d{1,2}):(\d{1,2})$/); if (m) return +m[1] * 3600 + +m[2] * 60 + +m[3];
   return Math.round(Number(s) || 0);
 }
-// Corefactor CSV -> calls  {id, at, d, h, dir, ans, st, ag, ph, nm, talk}
-function bmParseCf_(text, names) {
-  var rows = Utilities.parseCsv(text.replace(/^﻿/, '')), out = [];
-  if (!rows.length) return out;
-  var hd = rows[0], c = {
-    at: bmCol_(hd, ['Call Date', 'Start Time']), ty: bmCol_(hd, ['Call Type']), nm: bmCol_(hd, ['Customer Name']), ph: bmCol_(hd, ['Customer Number']),
-    an: bmCol_(hd, ['Agent Name']), ano: bmCol_(hd, ['Agent Number']), tt: bmCol_(hd, ['Total Time']), st: bmCol_(hd, ['Call Status']),
-    id: bmCol_(hd, ['Id']), talk: bmCol_(hd, ['Talk Time'])
-  };
-  if (c.at < 0 || c.ty < 0 || c.st < 0) throw new Error('Corefactor file: columns Call Date / Call Type / Call Status not found');
-  for (var i = 1; i < rows.length; i++) {
-    var r = rows[i], at = String(r[c.at] || '').trim().slice(0, 19); if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(at)) continue;
-    if (at.length === 16) at += ':00';
-    var dir = /^in/i.test(r[c.ty]) ? 'in' : 'out', status = String(r[c.st] || '').trim(), ans = /^answered$/i.test(status);
-    var num = c.ano >= 0 ? bmPhone_(r[c.ano]) : '', an = c.an >= 0 ? String(r[c.an] || '').trim() : '';
-    if (num && an && !/^unknown$/i.test(an)) names[num] = an;
-    var ag = num || (dir === 'in' && !ans ? 'No agent free' : 'UNKNOWN');
-    var talk = 0;
-    if (ans) { talk = c.talk >= 0 && String(r[c.talk]).trim() !== '' ? bmSecs_(r[c.talk]) : bmSecs_(r[c.tt]); if (!talk && c.tt >= 0) talk = bmSecs_(r[c.tt]); }
-    out.push({ id: c.id >= 0 ? String(r[c.id]) : at + i, at: at, d: at.slice(0, 10), h: Number(at.slice(11, 13)), dir: dir, ans: ans,
-      st: dir === 'in' && !ans ? (/unreachable/i.test(status) ? 'B' : 'A') : '', ag: ag, ph: c.ph >= 0 ? bmPhone_(r[c.ph]) : '',
-      nm: c.nm >= 0 ? String(r[c.nm] || '').trim() : '', talk: talk });
-  }
-  return out;
-}
-// Sales Report file -> bills per phone per day: {has: {day:1}, by: {'phone|day': {amt, units: {unit: amt}}}}
 function bmBills_(item) {
   var o = { has: {}, by: {} };
   if (!item) return o;
@@ -355,11 +291,12 @@ function bmParseAp_(bytes, day, bills) {
     if (b) { var best = -Infinity; Object.keys(b.units).forEach(function (u) { if (b.units[u] > best) { best = b.units[u]; bu = u; } }); }
     var tm = String(x[c.at] || '').match(/(\d{1,2}:\d{2}\s*[ap]m)/i);
     var cr = x[c.cr]; cr = typeof cr === 'number' ? bmSerial_(cr) : String(cr || '').slice(0, 19);
-    out.push([day, tm ? tm[1] : '', String(x[c.id]).trim(), String(x[c.by] || '').trim(), String(x[c.cl] || '').trim(), String(x[c.pt] || '').trim(), ph,
+    out.push([day, tm ? tm[1] : '', String(x[c.id]).trim(), String(x[c.by] || '').trim(), bmTxt_(x[c.cl]), bmTxt_(x[c.pt]), ph,
       st, bmGroupSt_(st), String(x[c.ty] || '').trim(), bmUnit_(x[c.un]), b ? 'Yes' : 'No', b ? Math.round(b.amt) : 0, bu, cr]);
   }
   return out;
 }
+function bmTxt_(v) { return String(v || '').replace(/&nbsp;?/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim(); }
 function bmGroupSt_(s) {
   s = s.toLowerCase();
   if (/complet|check ?out/.test(s)) return SG[0];
@@ -375,74 +312,7 @@ function bmSerial_(n) {   // Excel serial (local time) -> 'yyyy-MM-dd HH:mm:ss'
   return Utilities.formatDate(new Date(Math.round((n - 25569) * 86400) * 1000), 'UTC', 'yyyy-MM-dd HH:mm:ss');
 }
 
-// =================================================================== calls -> per date x hour x agent, missed list
-function bmComputeCalls_(d, calls) {
-  calls.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
-  var byPh = {}, g = {}, missed = [], end = bmAdd_(d, 2) + ' 00:00:00';
-  calls.forEach(function (c) { if (c.ph) (byPh[c.ph] = byPh[c.ph] || []).push(c); });
-  calls.forEach(function (c) {
-    if (c.d !== d) return;
-    var k = c.h + '|' + c.ag; if (!g[k]) g[k] = bmZero_();
-    var m = g[k];
-    if (c.dir === 'in') {
-      m[M.IN]++;
-      if (c.ans) { m[M.ANS]++; m[M.ITALK] += c.talk; }
-      else {
-        m[M.MISS]++; m[c.st === 'B' ? M.BUSY : M.ACT]++;
-        var again = '', cb = '', tryAt = '', list = c.ph ? byPh[c.ph] : [];
-        for (var i = 0; i < list.length; i++) {
-          var x = list[i]; if (x.at <= c.at || x.at >= end) continue;
-          if (x.ans && x.dir === 'in' && !again) again = x.at;
-          if (x.ans && x.dir === 'out' && !cb) cb = x.at;
-          if (x.dir === 'out' && !tryAt) tryAt = x.at;
-        }
-        var conn = again && cb ? (again < cb ? again : cb) : (again || cb), tries = 0;
-        list.forEach(function (x) { if (x.dir === 'out' && x.at > c.at && x.at <= (conn || end)) tries++; });
-        var slab = !conn ? (tryAt ? 'NA' : 'NC') : bmMin_(c.at, conn) <= 5 ? '5M' : bmMin_(c.at, conn) <= 60 ? '1H' : conn.slice(0, 10) === d ? 'SD' : 'ND';
-        var base = c.st === 'B' ? M.B5 : M.A5;
-        m[base + ['5M', '1H', 'SD', 'ND', 'NC', 'NA'].indexOf(slab)]++;
-        missed.push([c.id, d, c.at, c.h, c.ag, c.ph, c.nm, c.st, slab, tries, tryAt, again, cb, conn]);
-      }
-    } else {
-      m[M.OUT]++;
-      if (c.ans) { m[M.CONN]++; m[M.OTALK] += c.talk; }
-    }
-  });
-  var agg = Object.keys(g).map(function (k) { var p = k.split('|'); return [d, Number(p[0]), p.slice(1).join('|')].concat(g[k]); });
-  agg.sort(function (a, b) { return a[1] - b[1]; });
-  return { agg: agg, missed: missed };
-}
-function bmMin_(a, b) {
-  var t = function (s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16), +s.slice(17, 19)); };
-  return (t(b) - t(a)) / 60000;
-}
-
-// raw calls kept for the next run (yesterday's calls are needed for the day-before's callbacks)
-function bmReadCalls_() {
-  var sh = SpreadsheetApp.getActive().getSheetByName(T.CALLS), n = sh.getLastRow() - 1, s = { byDay: {}, loaded: {} };
-  if (n < 1) return s;
-  sh.getRange(2, 1, n, CALLS_H.length).getValues().forEach(function (r) {
-    var d = bmYmd_(r[2]); if (!d) return;
-    (s.byDay[d] = s.byDay[d] || []).push({ id: String(r[0]), at: String(r[1]), d: d, h: Number(r[3]), dir: r[4], ans: r[5] === 1 || r[5] === true || r[5] === '1',
-      st: String(r[6]), ag: String(r[7]), ph: String(r[8]), nm: String(r[9]), talk: Number(r[10]) || 0 });
-    s.loaded[d] = 'ok';
-  });
-  return s;
-}
-function bmWriteCalls_(s, keepFrom) {
-  var sh = SpreadsheetApp.getActive().getSheetByName(T.CALLS), rows = [];
-  Object.keys(s.byDay).sort().forEach(function (d) {
-    if (d < keepFrom) return;
-    s.byDay[d].forEach(function (c) { rows.push([c.id, c.at, c.d, c.h, c.dir, c.ans ? 1 : 0, c.st, c.ag, c.ph, c.nm, c.talk]); });
-  });
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, CALLS_H.length).clearContent();
-  if (rows.length) {
-    if (sh.getMaxRows() < rows.length + 1) sh.insertRowsAfter(sh.getMaxRows(), rows.length + 1 - sh.getMaxRows());
-    sh.getRange(2, 1, rows.length, CALLS_H.length).setValues(rows);
-  }
-}
-
-// replaces the rows of days f..t (column dcol) in a hidden data tab
+// =================================================================== data tabs
 function bmReplace_(sh, dcol, f, t, rows, w) {
   var n = sh.getLastRow() - 1, keep = [];
   if (n > 0) keep = sh.getRange(2, 1, n, w).getValues().filter(function (r) { var d = bmYmd_(r[dcol]); return d && (d < f || d > t); });
@@ -462,11 +332,8 @@ function bmEnsureTabs_() {
   var made = false;
   ORDER.forEach(function (n) { if (!ss.getSheetByName(n)) { ss.insertSheet(n, ss.getSheets().length); made = true; } });
   var s1 = ss.getSheetByName('Sheet1'); if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > ORDER.length) ss.deleteSheet(s1);
-  if (!made && ss.getSheetByName(T.AGG).getRange(1, 1).getValue() === AGG_H[0]) return;
-  bmHeader_(ss.getSheetByName(T.AGG), AGG_H, 'A:C');
-  bmHeader_(ss.getSheetByName(T.MD), MD_H, 'A:N');
+  if (!made && ss.getSheetByName(T.AD).getRange(1, 1).getValue() === AD_H[0]) return;
   bmHeader_(ss.getSheetByName(T.AD), AD_H, 'A:K'); ss.getSheetByName(T.AD).getRange('N:O').setNumberFormat('@');
-  bmHeader_(ss.getSheetByName(T.CALLS), CALLS_H, 'A:J');
   var ag = ss.getSheetByName(T.AGT);
   bmHeader_(ag, AGT_H, 'A:E'); ag.setColumnWidths(1, 7, 170); ag.getRange('C:D').setBackground(C.yellow); ag.getRange(1, 1, 1, 7).setBackground(C.head);
   if (ag.getLastRow() < 2 && PREFILL.length) {
@@ -474,11 +341,10 @@ function bmEnsureTabs_() {
     PREFILL.forEach(function (a) { String(a[2] || '').split(',').forEach(function (l) { l = l.trim(); if (l) pre.push([SRC_VB, l, a[0], a[1], 'Yes', 0, '']); }); });
     if (pre.length) ag.getRange(2, 1, pre.length, 7).setValues(pre);
   }
-  bmHeader_(ss.getSheetByName(T.LOG), ['Run Time', 'Mode', 'Days', 'Days Done', 'Calls', 'Appointments', 'Result'], 'A:C');
+  bmHeader_(ss.getSheetByName(T.LOG), ['Run Time', 'Mode', 'Days', 'Days Done', 'Appointments', 'Result'], 'A:C');
   var li = ss.getSheetByName(T.LISTS); li.clear();
-  li.getRange(1, 1, 1, 3).setValues([['Period', 'Agent', 'Show']]);
+  li.getRange(1, 1, 1, 2).setValues([['Period', 'Agent']]);
   li.getRange(2, 1, PERIODS.length, 1).setValues(PERIODS.map(function (x) { return [x]; }));
-  li.getRange(2, 3, SHOW_NC.length, 1).setValues(SHOW_NC.map(function (x) { return [x]; }));
   REPORTS.forEach(function (n) { bmSetupFilters_(ss.getSheetByName(n), n); });
   ORDER.forEach(function (n, i) { var sh = ss.getSheetByName(n); ss.setActiveSheet(sh); ss.moveActiveSheet(i + 1); });
   HIDDEN.forEach(function (n) { ss.getSheetByName(n).hideSheet(); });
@@ -494,11 +360,6 @@ var FILTERS = {};
 FILTERS[T.AG] = ['period'];
 FILTERS[T.AP] = ['agents', 'period'];
 FILTERS[T.APL] = ['agent1', 'status', 'period'];
-FILTERS[T.IN] = ['agents', 'period', 'hourAgent'];
-FILTERS[T.OUT] = ['agents', 'period', 'hourAgent'];
-FILTERS[T.INH] = ['agents', 'period'];
-FILTERS[T.OUTH] = ['agents', 'period'];
-FILTERS[T.NC] = ['show', 'agent1', 'period'];
 FILTERS[T.CH] = ['agent1', 'period'];
 
 function bmFilterRows_(name) {
@@ -506,10 +367,8 @@ function bmFilterRows_(name) {
   FILTERS[name].forEach(function (k) {
     if (k === 'agents') rows.push(['Agent 1', ALL_AG], ['Agent 2 (optional)', ''], ['Agent 3 (optional)', '']);
     if (k === 'agent1') rows.push(['Agent', ALL_AG]);
-    if (k === 'show') rows.push(['Show', SHOW_NC[0]]);
     if (k === 'status') rows.push(['Status', 'All']);
     if (k === 'period') rows.push(['Period', 'Yesterday'], ['Custom From', ''], ['Custom To', '']);
-    if (k === 'hourAgent') rows.push(['Section C Agent', '(as per filter)']);
   });
   return rows;
 }
@@ -523,9 +382,8 @@ function bmSetupFilters_(sh, name) {
   sh.getRange(4, 2, rows.length, 1).setBackground(C.yellow).setFontWeight('bold').setHorizontalAlignment('left');
   rows.forEach(function (r, i) {
     var cell = sh.getRange(4 + i, 2), lab = r[0], rule = null;
-    if (/^Agent|^Section C Agent/.test(lab)) rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('B2:B400'), true).setAllowInvalid(true).build();
+    if (/^Agent/.test(lab)) rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('B2:B400'), true).setAllowInvalid(true).build();
     else if (lab === 'Period') rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('A2:A' + (PERIODS.length + 1)), true).build();
-    else if (lab === 'Show') rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('C2:C' + (SHOW_NC.length + 1)), true).build();
     else if (lab === 'Status') rule = SpreadsheetApp.newDataValidation().requireValueInList(['All'].concat(SG).concat(['Visited', 'Not visited']), true).build();
     else if (/^Custom/.test(lab)) { rule = SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build(); cell.setNumberFormat('dd-MMM-yyyy'); }
     if (rule) cell.setDataValidation(rule);
@@ -542,9 +400,7 @@ function bmFilterVals_(sh, name) {
     else if (lab === 'Period') o.period = String(x || 'Yesterday');
     else if (lab === 'Custom From') o.cf = x;
     else if (lab === 'Custom To') o.ct = x;
-    else if (lab === 'Show') o.show = String(x || SHOW_NC[0]);
     else if (lab === 'Status') o.status = String(x || 'All');
-    else if (lab === 'Section C Agent') o.hourAgent = String(x || '').trim();
   });
   o.nRows = rows.length;
   return o;
@@ -570,19 +426,11 @@ function bmWho_(info, src, id) {
   var k = src === 'V' ? 'V|' + String(id).toLowerCase() : 'C|' + id;
   return info[k] || { name: id || '(blank)', team: '', inc: src !== 'V' };
 }
-// numbers -> names learnt from call logs that still carry the agent name
-function bmLearnNames_(names) {
-  var ks = Object.keys(names); if (!ks.length) return;
-  var p = PropertiesService.getScriptProperties(), all = JSON.parse(p.getProperty('BM_NAMES') || '{}');
-  ks.forEach(function (k) { all[k] = names[k]; });
-  p.setProperty('BM_NAMES', JSON.stringify(all));
-}
 function bmUpdateAgents_() {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(T.AGT), n = sh.getLastRow() - 1;
   var cur = n > 0 ? sh.getRange(2, 1, n, 7).getValues() : [], idx = {}, learnt = JSON.parse(PropertiesService.getScriptProperties().getProperty('BM_NAMES') || '{}');
   cur.forEach(function (r, i) { idx[(r[0] === SRC_VB ? 'V|' + String(r[1]).toLowerCase() : 'C|' + r[1])] = i; });
-  var agg = bmReadAgg_(), last = agg.maxDate || bmYesterday_(), from = bmAdd_(last, -29), cnt = {}, seen = {}, raw = {};
-  agg.rows.forEach(function (r) { var k = 'C|' + r[2]; if (r[0] >= from) cnt[k] = (cnt[k] || 0) + r[3 + M.IN] + r[3 + M.OUT]; if (!seen[k] || r[0] > seen[k]) seen[k] = r[0]; });
+  var from = bmAdd_(bmYesterday_(), -29), cnt = {}, seen = {}, raw = {};
   bmReadAd_().forEach(function (r) {
     var by = String(r[A.BY]).trim(); if (!by) return;
     var k = 'V|' + by.toLowerCase(); if (r[A.D] >= from) cnt[k] = (cnt[k] || 0) + 1; if (!seen[k] || r[A.D] > seen[k]) seen[k] = r[A.D]; raw[k] = by;
@@ -625,32 +473,12 @@ function bmSel_(chosen, info) {
 }
 
 // =================================================================== data reading
-function bmReadAgg_() {
-  var sh = SpreadsheetApp.getActive().getSheetByName(T.AGG), n = sh.getLastRow() - 1, out = { rows: [], maxDate: '' };
-  if (n < 1) return out;
-  out.rows = sh.getRange(2, 1, n, AGG_H.length).getValues().map(function (r) { r[0] = bmYmd_(r[0]); return r; }).filter(function (r) { return r[0]; });
-  out.rows.forEach(function (r) { if (r[0] > out.maxDate) out.maxDate = r[0]; });
-  return out;
-}
 function bmReadAd_() {
   var sh = SpreadsheetApp.getActive().getSheetByName(T.AD), n = sh.getLastRow() - 1;
   if (n < 1) return [];
   return sh.getRange(2, 1, n, AD_H.length).getValues().map(function (r) { r[0] = bmYmd_(r[0]); return r; }).filter(function (r) { return r[0]; });
 }
-function bmZero_(n) { var a = []; for (var i = 0; i < (n || M.N); i++) a.push(0); return a; }
-function bmGroup_(agg, f, t, sel, info, keyFn) {
-  var g = {};
-  agg.rows.forEach(function (r) {
-    if (r[0] < f || r[0] > t) return;
-    var a = bmWho_(info, 'C', String(r[2]));
-    if (!a.inc || (sel && !sel[a.name])) return;
-    var k = keyFn(r, a); if (k == null) return;
-    if (!g[k]) g[k] = bmZero_();
-    for (var i = 0; i < M.N; i++) g[k][i] += Number(r[3 + i]) || 0;
-  });
-  return g;
-}
-// appointments: [appts, completed, noshow, cancelled, others, visited, revenue]
+function bmZero_(n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; }
 function bmApGroup_(ad, f, t, sel, info, keyFn) {
   var g = {};
   ad.forEach(function (r) {
@@ -693,23 +521,15 @@ function onEdit(e) {
 }
 
 var TITLES = {};
-TITLES[T.AG] = 'Backend Agent Wise Report - Calls, VetBuddy Appointments, Status & Visited';
+TITLES[T.AG] = 'Backend Agent Wise Report - Appointments Booked, VetBuddy Status, Visited & Revenue';
 TITLES[T.AP] = 'Backend Appointment Report - VetBuddy Appointment Status & Visited (Sales Report)';
 TITLES[T.APL] = 'Backend Appointment List - every appointment created by a backend agent';
-TITLES[T.IN] = 'Backend Inbound Call Report - Missed Calls, Busy Line & Callbacks (Agent-wise)';
-TITLES[T.OUT] = 'Backend Outbound Call Report - Connect & Talk Time (Agent-wise)';
-TITLES[T.INH] = 'Backend Inbound Hourly Report';
-TITLES[T.OUTH] = 'Backend Outbound Hourly Report';
-TITLES[T.NC] = 'Backend Missed Calls - Action List';
 TITLES[T.CH] = 'Backend Day-wise Trend';
 var N_APPT = 'Appointments = VetBuddy appointments ON that day created by the agent\'s VetBuddy login (Created By). Status as in VetBuddy.';
 var N_VIS = 'Visited = the customer has a VetBuddy bill on the appointment day (Sales Report file). Revenue = Net Sales - Net Return, split by Billed Clinic.';
-var N_BUSY = 'Busy Line Missed = Corefactor "Unreachable (Agent)" (no agent free). Actual Missed = "Unanswered (Agent)" (rang an agent, not picked up).';
-var N_CB = 'Connected = first answered call with that customer after the miss (our callback, or the customer calling again), up to the end of the next day.';
-
 function bmBuild_(name) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(name);
-  var o = bmFilterVals_(sh, name), agg = bmReadAgg_(), info = bmAgentInfo_(), p = bmPeriod_(o, agg.maxDate);
+  var o = bmFilterVals_(sh, name), info = bmAgentInfo_(), p = bmPeriod_(o, '');
   var last = JSON.parse(PropertiesService.getScriptProperties().getProperty('BM_LAST') || '{}');
   var start = 4 + o.nRows + 1, lr = Math.max(sh.getLastRow(), start), lc = Math.max(sh.getLastColumn(), 26);
   sh.getCharts().forEach(function (c) { sh.removeChart(c); });
@@ -723,32 +543,24 @@ function bmBuild_(name) {
   var sel = bmSel_(o.agents, info);
   var info1 = sel ? 'Showing agents: ' + o.agents.filter(function (x) { return x && x !== '(as per filter)'; }).join(', ') : 'Showing: all backend agents';
   var notes = [info1, 'Period: ' + p.label], row = start, ad;
-  if (name === T.AG) notes = ['Every backend agent. Period: ' + p.label, N_APPT, N_VIS, 'Agents tab: give agent numbers / VetBuddy logins a name and team; Include = No hides an ID.'];
+  if (name === T.AG) notes = ['Every backend agent. Period: ' + p.label, N_APPT, N_VIS, 'Agents tab: VetBuddy login -> agent name and team; Include = No hides a login (front desk).'];
   if (name === T.AP) notes = notes.concat([N_APPT, N_VIS, 'Agent filter applies to sections A, C, D and E. Section B lists every agent.']);
   if (name === T.APL) notes = notes.concat([N_VIS]);
-  if (name === T.IN || name === T.INH) notes = notes.concat([N_BUSY, N_CB, name === T.IN ? 'Agent filter applies to section A. Section B lists every agent. Section C has its own agent box.' : 'Hour 10 = 10:00 to 10:59.']);
-  if (name === T.OUT || name === T.OUTH) notes = notes.concat(['Outbound Connected = answered by the customer. Talk time = Corefactor talk time of connected calls.',
-    name === T.OUT ? 'Agent filter applies to section A. Section B lists every agent. Section C has its own agent box.' : 'Hour 10 = 10:00 to 10:59.']);
-  if (name === T.NC) notes = notes.concat(['Status: Connected within 5 min / 1 hour / same day / next day, Not Called, or Not Answered (Callback Tried).']);
   sh.getRange(4, 4, notes.length, 1).setValues(notes.map(function (x) { return [x]; })).setFontColor(C.note);
 
   if (name === T.AG) {
     ad = bmReadAd_();
-    var gc = bmGroup_(agg, p.f, p.t, null, info, function (r, a) { return a.name + '\u0001' + a.team; });
     var ga = bmApGroup_(ad, p.f, p.t, null, info, function (r, a) { return a.name + '\u0001' + a.team; });
-    var ks = {}; Object.keys(gc).concat(Object.keys(ga)).forEach(function (k) { ks[k] = 1; });
-    var keys = Object.keys(ks).sort(function (a, b) { return ((ga[b] || [0])[0] - (ga[a] || [0])[0]) || (((gc[b] || bmZero_())[M.OUT]) - ((gc[a] || bmZero_())[M.OUT])); });
-    var tc = bmZero_(), ta = bmZero_(7);
-    keys.forEach(function (k) { bmSum_(tc, gc[k]); bmSum_(ta, ga[k]); });
-    var rr = keys.map(function (k) { var s = k.split('\u0001'); return [s[0], s[1]].concat(bmAgRow_(gc[k] || bmZero_(), ga[k] || bmZero_(7))); });
-    rr.push(['TOTAL', ''].concat(bmAgRow_(tc, ta)));
-    row = bmTable_(sh, row, 'A. AGENT-WISE - calls, appointments & visited', ['Agent', 'Team'].concat(AG_HEAD), rr, true);
+    var keys = Object.keys(ga).sort(function (a, b) { return ga[b][0] - ga[a][0]; }), ta = bmZero_(7);
+    keys.forEach(function (k) { bmSum_(ta, ga[k]); });
+    var rr = keys.map(function (k) { var s = k.split('\u0001'); return [s[0], s[1]].concat(bmApRow_(ga[k])); });
+    rr.push(['TOTAL', ''].concat(bmApRow_(ta)));
+    row = bmTable_(sh, row, 'A. AGENT-WISE - appointments booked, VetBuddy status, visited & revenue', ['Agent', 'Team'].concat(AP_HEAD), rr, true);
     row = bmSplit_(sh, row, 'B. VISIT REVENUE SPLIT BY UNIT (Billed Clinic, Rs) - agent-wise', ad, p, null, info, function (r, a) { return a.name; }, 'Agent');
-    var gdc = bmGroup_(agg, p.f, p.t, null, info, function (r) { return r[0]; }), gda = bmApGroup_(ad, p.f, p.t, null, info, function (r) { return r[A.D]; });
-    var dk = {}; Object.keys(gdc).concat(Object.keys(gda)).forEach(function (k) { dk[k] = 1; });
-    var rd = Object.keys(dk).sort().map(function (d) { return [bmFmtD_(d)].concat(bmAgRow_(gdc[d] || bmZero_(), gda[d] || bmZero_(7))); });
-    rd.push(['TOTAL'].concat(bmAgRow_(tc, ta)));
-    row = bmTable_(sh, row, 'C. DAY-WISE - all backend agents', ['Date'].concat(AG_HEAD), rd, true);
+    var gda = bmApGroup_(ad, p.f, p.t, null, info, function (r) { return r[A.D]; });
+    var rd = Object.keys(gda).sort().map(function (d) { return [bmFmtD_(d)].concat(bmApRow_(gda[d])); });
+    rd.push(['TOTAL'].concat(bmApRow_(ta)));
+    row = bmTable_(sh, row, 'C. DAY-WISE - all backend agents', ['Date'].concat(AP_HEAD), rd, true);
   }
   if (name === T.AP) {
     ad = bmReadAd_();
@@ -760,55 +572,15 @@ function bmBuild_(name) {
     row = bmSplit_(sh, row, 'E. VISIT REVENUE SPLIT BY UNIT (Billed Clinic, Rs) - selected agent(s), by appointment unit', ad, p, sel, info, function (r) { return r[A.UN]; }, 'Appointment Unit');
   }
   if (name === T.APL) row = bmApList_(sh, row, o, p, sel, info);
-  if (name === T.IN || name === T.OUT) {
-    var isIn = name === T.IN, H = isIn ? IN_HEAD : OUT_HEAD, fn = isIn ? bmInRow_ : bmOutRow_;
-    var g = bmGroup_(agg, p.f, p.t, sel, info, function () { return 'Selected'; });
-    row = bmTable_(sh, row, 'A. SUMMARY - selected agent(s) & period', ['Selection'].concat(H), [['Selected'].concat(fn(g.Selected || bmZero_()))], false);
-    var gb = bmGroup_(agg, p.f, p.t, null, info, function (r, a) { return a.name; });
-    var kb = Object.keys(gb).filter(function (k) { return isIn ? gb[k][M.IN] > 0 : gb[k][M.OUT] > 0; })
-      .sort(function (a, b) { return isIn ? gb[b][M.IN] - gb[a][M.IN] : gb[b][M.OUT] - gb[a][M.OUT]; });
-    var tot = bmZero_(); kb.forEach(function (k) { bmSum_(tot, gb[k]); });
-    var rb = kb.map(function (k) { return [k].concat(fn(gb[k])); }); rb.push(['TOTAL'].concat(fn(tot)));
-    row = bmTable_(sh, row, 'B. AGENT-WISE - all agents, selected period', ['Agent'].concat(H), rb, true);
-    var useOwn = o.hourAgent && o.hourAgent !== '(as per filter)';
-    row = bmHours_(sh, row, 'C. HOURS-WISE - ' + (useOwn ? o.hourAgent : (sel ? 'agent(s) as per filter' : 'all agents')) + ' (Section C Agent box at the top)',
-      agg, p, useOwn ? bmSel_([o.hourAgent], info) : sel, info, H, fn);
-  }
-  if (name === T.INH || name === T.OUTH) {
-    var isI = name === T.INH, H2 = isI ? IN_HEAD : OUT_HEAD, fn2 = isI ? bmInRow_ : bmOutRow_;
-    var gs = bmGroup_(agg, p.f, p.t, sel, info, function () { return 'Selected'; });
-    row = bmTable_(sh, row, 'A. SUMMARY - selected agent(s) & period', ['Selection'].concat(H2), [['Selected'].concat(fn2(gs.Selected || bmZero_()))], false);
-    row = bmHours_(sh, row, 'B. HOUR-WISE - selected agent(s) & period', agg, p, sel, info, H2, fn2);
-  }
-  if (name === T.NC) row = bmNcList_(sh, row, o, p, sel, info);
-  if (name === T.CH) row = bmCharts_(sh, row, agg, p, sel, info);
+  if (name === T.CH) row = bmCharts_(sh, row, p, sel, info);
   sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
 }
 function bmSum_(a, b) { if (b) for (var i = 0; i < a.length; i++) a[i] += b[i]; }
 
-var IN_HEAD = ['Inbound Calls', 'Inbound Answered', 'Inbound Missed', 'Missed % of Inbound', 'Busy Line Missed (No Agent Free)', 'Actual Missed (Agent Did Not Answer)',
-  'Busy - Connected within 5 min', 'Busy - Connected within 1 hour', 'Busy - Connected same day', 'Busy - Connected next day', 'Busy - Not Called', 'Busy - Not Answered (Callback Tried)',
-  'Actual - Connected within 5 min', 'Actual - Connected within 1 hour', 'Actual - Connected same day', 'Actual - Connected next day', 'Actual - Not Called', 'Actual - Not Answered (Callback Tried)',
-  'Total Not Connected (Not Called + Not Answered)', 'Inbound Talk Time (hrs)'];
-function bmInRow_(m) {
-  return [m[M.IN], m[M.ANS], m[M.MISS], bmPct_(m[M.MISS], m[M.IN]), m[M.BUSY], m[M.ACT], m[M.B5], m[M.B1], m[M.BS], m[M.BN], m[M.BNC], m[M.BNA],
-    m[M.A5], m[M.A1], m[M.AS], m[M.AN], m[M.ANC], m[M.ANA], m[M.BNC] + m[M.BNA] + m[M.ANC] + m[M.ANA], bmR1_(m[M.ITALK] / 3600)];
-}
-var OUT_HEAD = ['Outbound Calls', 'Outbound Connected', 'Outbound Not Connected', 'Outbound Connect %', 'Outbound Talk Time (hrs)', 'Avg Talk per Connected Call (min)'];
-function bmOutRow_(m) {
-  return [m[M.OUT], m[M.CONN], m[M.OUT] - m[M.CONN], bmPct_(m[M.CONN], m[M.OUT]), bmR1_(m[M.OTALK] / 3600), m[M.CONN] ? bmR1_(m[M.OTALK] / 60 / m[M.CONN]) : 0];
-}
 var AP_HEAD = ['Appointments', 'Completed', 'No Show', 'Cancelled', 'Others (Waiting / Attending / Pending)', 'Completed %', 'No Show %',
   'Visited (bill on appt day)', 'Visited %', 'Visit Revenue (Rs)', 'Revenue per Visit (Rs)'];
 function bmApRow_(a) {
   return [a[0], a[1], a[2], a[3], a[4], bmPct_(a[1], a[0]), bmPct_(a[2], a[0]), a[5], bmPct_(a[5], a[0]), Math.round(a[6]), a[5] ? Math.round(a[6] / a[5]) : 0];
-}
-var AG_HEAD = ['Outbound Calls', 'Outbound Connected', 'Outbound Connect %', 'Talk Time (hrs, in + out)', 'Inbound Calls', 'Inbound Answered', 'Inbound Missed',
-  'Appointments', 'Completed', 'No Show', 'Cancelled', 'Others', 'Visited (bill on appt day)', 'Visited %', 'Visit Revenue (Rs)', 'Appointments per 100 Connected'];
-function bmAgRow_(m, a) {
-  var conn = m[M.ANS] + m[M.CONN];
-  return [m[M.OUT], m[M.CONN], bmPct_(m[M.CONN], m[M.OUT]), bmR1_((m[M.ITALK] + m[M.OTALK]) / 3600), m[M.IN], m[M.ANS], m[M.MISS],
-    a[0], a[1], a[2], a[3], a[4], a[5], bmPct_(a[5], a[0]), Math.round(a[6]), conn ? bmR1_(a[0] * 100 / conn) : 0];
 }
 function bmKeyed_(sh, row, title, label, g) {
   var ks = Object.keys(g).sort(function (a, b) { return g[b][0] - g[a][0]; }), tot = bmZero_(7);
@@ -834,12 +606,6 @@ function bmSplit_(sh, row, title, ad, p, sel, info, keyFn, label) {
   var next = bmTable_(sh, row, title, [label].concat(us).concat(['Total']), rows, true);
   sh.getRange(row + 2, 2, rows.length, us.length + 1).setNumberFormat(IND_FMT);
   return next;
-}
-function bmHours_(sh, row, title, agg, p, sel, info, H, fn) {
-  var gh = bmGroup_(agg, p.f, p.t, sel, info, function (r) { return String(r[1]); }), tot = bmZero_(), rows = [];
-  for (var h = 0; h < 24; h++) { var m = gh[String(h)] || bmZero_(); bmSum_(tot, m); rows.push([h].concat(fn(m))); }
-  rows.push(['TOTAL'].concat(fn(tot)));
-  return bmTable_(sh, row, title, ['Hour'].concat(H), rows, true);
 }
 function bmTable_(sh, row, title, head, rows, hasTotal) {
   var w = head.length;
@@ -878,35 +644,18 @@ function bmApList_(sh, row, o, p, sel, info) {
   return bmTable_(sh, row + 1, 'Appointments', ['Appt Date', 'Appt Time', 'Agent', 'Created By (VetBuddy login)', 'Client', 'Patient', 'Phone', 'Appointment Type',
     'Clinic', 'Status (VetBuddy)', 'Status Group', 'Visited', 'Bill Amount (Rs)', 'Billed Unit', 'Created At'], rows.slice(0, 20000), false);
 }
-function bmNcList_(sh, row, o, p, sel, info) {
-  var md = SpreadsheetApp.getActive().getSheetByName(T.MD), n = md.getLastRow() - 1, rows = [];
-  if (n > 0) md.getRange(2, 1, n, MD_H.length).getValues().forEach(function (r) {
-    var d = bmYmd_(r[1]); if (!d || d < p.f || d > p.t) return;
-    var a = bmWho_(info, 'C', String(r[4])); if (!a.inc || (sel && !sel[a.name])) return;
-    var slab = String(r[8]), connected = /^(5M|1H|SD|ND)$/.test(slab);
-    if (o.show === SHOW_NC[0] && connected) return;
-    rows.push([a.name, bmFmtT_(r[2]), String(r[5]), String(r[6]), REASON[r[7]] || r[7], connected ? 'Connected' : SLAB[slab] || slab, Number(r[9]) || 0,
-      bmFmtT_(r[10]), bmFmtT_(r[11]), bmFmtT_(r[12]), bmFmtT_(r[13]), connected ? SLAB[slab] : '']);
-  });
-  rows.sort(function (a, b) { return a[1] < b[1] ? 1 : -1; });
-  sh.getRange(row, 1).setValue(rows.length + ' calls').setFontWeight('bold');
-  sh.getRange(row, 3, rows.length + 3, 1).setNumberFormat('@');
-  return bmTable_(sh, row + 1, o.show === SHOW_NC[0] ? 'Missed calls NOT connected (Not Called / Not Answered)' : 'All missed calls',
-    ['Agent', 'Missed At', 'Customer Phone', 'Customer Name', 'Missed Reason', 'Status', 'Callback Attempts', 'First Callback Attempt At',
-      'Customer Called Again - Answered At', 'Our Callback - Answered At', 'Connected At', 'Connect Slab'], rows.slice(0, 20000), false);
-}
-function bmCharts_(sh, row, agg, p, sel, info) {
-  var gd = bmGroup_(agg, p.f, p.t, sel, info, function (r) { return r[0]; }), ga = bmApGroup_(bmReadAd_(), p.f, p.t, sel, info, function (r) { return r[A.D]; });
-  var head = ['Date', 'Outbound Calls', 'Outbound Connected', 'Inbound Calls', 'Inbound Missed', 'Appointments', 'Completed', 'No Show', 'Visited', 'Visit Revenue (Rs)'];
+function bmCharts_(sh, row, p, sel, info) {
+  var ga = bmApGroup_(bmReadAd_(), p.f, p.t, sel, info, function (r) { return r[A.D]; });
+  var head = ['Date', 'Appointments', 'Completed', 'No Show', 'Cancelled', 'Visited', 'Visit Revenue (Rs)'];
   var rows = [], d = p.f;
-  while (d <= p.t) { var m = gd[d] || bmZero_(), a = ga[d] || bmZero_(7); rows.push([bmFmtD_(d), m[M.OUT], m[M.CONN], m[M.IN], m[M.MISS], a[0], a[1], a[2], a[5], Math.round(a[6])]); d = bmAdd_(d, 1); }
+  while (d <= p.t) { var a = ga[d] || bmZero_(7); rows.push([bmFmtD_(d), a[0], a[1], a[2], a[3], a[5], Math.round(a[6])]); d = bmAdd_(d, 1); }
   var top = row, next = bmTable_(sh, row, 'Day-wise numbers', head, rows, false);
   if (rows.length) {
     var hr = top + 1, n = rows.length + 1;
-    sh.insertChart(sh.newChart().asLineChart().addRange(sh.getRange(hr, 1, n, 1)).addRange(sh.getRange(hr, 2, n, 2))
-      .setPosition(top, 12, 0, 0).setOption('title', 'Outbound calls & connected').setOption('width', 720).setOption('height', 300).setOption('legend', { position: 'bottom' }).build());
-    sh.insertChart(sh.newChart().asColumnChart().addRange(sh.getRange(hr, 1, n, 1)).addRange(sh.getRange(hr, 6, n, 4))
-      .setPosition(top + 16, 12, 0, 0).setOption('title', 'Appointments, completed, no show, visited').setOption('width', 720).setOption('height', 300).setOption('legend', { position: 'bottom' }).build());
+    sh.insertChart(sh.newChart().asColumnChart().addRange(sh.getRange(hr, 1, n, 1)).addRange(sh.getRange(hr, 2, n, 5))
+      .setPosition(top, 9, 0, 0).setOption('title', 'Appointments, status & visited').setOption('width', 720).setOption('height', 300).setOption('legend', { position: 'bottom' }).build());
+    sh.insertChart(sh.newChart().asLineChart().addRange(sh.getRange(hr, 1, n, 1)).addRange(sh.getRange(hr, 7, n, 1))
+      .setPosition(top + 16, 9, 0, 0).setOption('title', 'Visit revenue (Rs)').setOption('width', 720).setOption('height', 300).setOption('legend', { position: 'bottom' }).build());
   }
   return Math.max(next, top + 33);
 }
