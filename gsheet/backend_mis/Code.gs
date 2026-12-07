@@ -620,6 +620,7 @@ function bmBuild_(name) {
     row = bmTable_(sh, row, 'Agent-wise - ' + p.label, ['Agent', 'Team'].concat(AP_HEAD), rr, true);
   }
   sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
+  for (var cw = 3; cw <= 12; cw++) sh.setColumnWidth(cw, 105);
 }
 function bmSum_(a, b) { if (b) for (var i = 0; i < a.length; i++) a[i] += b[i]; }
 
