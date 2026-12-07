@@ -27,8 +27,7 @@ select replace(gen_random_uuid()::text, '-', ''), 'Backend MIS sheet'
 
 create or replace function public.backend_mis(p_key text, p_from date, p_to date) returns jsonb
 language plpgsql stable security definer
-set search_path = calldesk, public
-set statement_timeout = '170s' as $f$
+set search_path = calldesk, public as $f$
 declare res jsonb;
 begin
   if p_key is null or not exists (select 1 from calldesk.mis_keys where key = p_key) then
