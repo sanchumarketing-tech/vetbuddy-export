@@ -495,7 +495,7 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
             raise RuntimeError("Master was changed by someone during the update - will retry") from e
         if "423" in str(e) or "resourceLocked" in str(e) or "nameAlreadyExists" in str(e):
             raise RuntimeError("Master is open/locked by someone (desktop Excel or Excel for the web) "
-                               "- will retry in 5 minutes") from e
+                               "- will retry in 2 minutes") from e
         raise
     log.info("Master updated in SharePoint: %s", path)
     for p in (src, dst):
@@ -559,9 +559,10 @@ def main() -> int:
         log.error("SharePoint upload FAILED")
         status = 1
 
-    # 4. master workbook (the file can't be replaced while someone has it open: ~30 min of retries)
+    # 4. master workbook (the file can't be replaced while someone has it open: ~30 min of retries,
+    #    7 Dec 2026: every 2 minutes instead of every 5)
     if SP_ENABLED and SP_MASTER_PATH:
-        if not retry("Master update", lambda: sharepoint_update_master(rows, month), 7, 300):
+        if not retry("Master update", lambda: sharepoint_update_master(rows, month), 15, 120):
             log.error("Master update FAILED - the daily file is still in %s", SP_FOLDER)
             status = 1
     elif SP_ENABLED:

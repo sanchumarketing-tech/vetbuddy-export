@@ -10,7 +10,7 @@ sync time ("Data as on") and its backup status. Before the pharmacy download:
   2. if not: outlets whose backup status is "Suspended" are set back to "Backup status - Active"
      (this needs the HQ password: GitHub secret GOFRUGAL_HQ_PASS), then a
      "Backup request - Incremental" is sent for the outlets that are behind - same as doing it on the page;
-  3. after 5 minutes the sync times are checked again (a few times, until the deadline);
+  3. after 2 minutes (7 Dec 2026: was 5) the sync times are checked again (a few times, until the deadline);
   4. once every outlet is up to date, wait 5 more minutes and only then download.
 If it is still not up to date, the download is NOT done (so a half-synced file never reaches the report);
 a later run retries, and the 9 AM sales script posts "Gofrugal data sync issue" on WhatsApp.
@@ -52,7 +52,7 @@ def new_session():
     gs.login(SYNC_USER or None, SYNC_PASS or None)
     return gs
 CUTOFF = os.environ.get("GOFRUGAL_SYNC_CUTOFF", "23:59")        # of the report's last day
-WAIT_MIN = float(os.environ.get("GOFRUGAL_SYNC_WAIT_MIN", "5"))     # after the Incremental request, look again once after 5 min
+WAIT_MIN = float(os.environ.get("GOFRUGAL_SYNC_WAIT_MIN", "2"))     # after the Incremental request, look again once after 2 min (7 Dec 2026: was 5)
 RECHECKS = int(os.environ.get("GOFRUGAL_SYNC_RECHECKS", "1"))       # 20-11-2026: one re-check per run (no polling)
 RESEND_MIN = float(os.environ.get("GOFRUGAL_SYNC_RESEND_MIN", "60"))   # Active / Incremental sent once per run
 AFTER_OK_MIN = float(os.environ.get("GOFRUGAL_SYNC_AFTER_OK_MIN", "0"))  # 20-11-2026: download at once when synced

@@ -2,7 +2,7 @@ name: Gofrugal retry (data sync checkpoint)
 
 # 20 Nov 2026 - two tries only. Try 1 is the 06:47 VetBuddy job; this is try 2 (one run at 08:15 AM IST).
 # It checks the 7 billing shops' Gofrugal data sync (gofrugal_sync.py): if behind it sends Active / Incremental,
-# looks again once after 5 minutes, and downloads 3111 / 3126 only when all 7 are past 11:59 PM of yesterday.
+# looks again once after 2 minutes, and downloads 3111 / 3126 only when all 7 are past 11:59 PM of yesterday.
 # If still behind there is no report that day (the 9:00 / 9:30 report script finds no Gofrugal file).
 # Does nothing when today's Gofrugal file is already there.
 
