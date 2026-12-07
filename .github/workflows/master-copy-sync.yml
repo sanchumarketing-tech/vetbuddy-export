@@ -1,0 +1,40 @@
+name: Master live copy sync
+
+# 7 Dec 2026: keeps "Vetbuddy Master Data 2 - Live Copy.xlsx" (next to the master) the same as the master.
+# The morning export also refreshes the copy right after it updates the master; this catches hand edits.
+on:
+  schedule:
+    - cron: "*/30 2-18 * * *"   # every 30 min, 7:30 AM - 12:00 AM IST (GitHub may start a few minutes late)
+  workflow_dispatch:
+
+concurrency:
+  group: master-copy-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests xlrd openpyxl "psycopg[binary]"
+
+      - name: Copy master if it changed
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/reports
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_LIBRARY: ${{ vars.SP_LIBRARY || 'Documents' }}
+          SP_FOLDER: ${{ vars.SP_FOLDER || 'VetBuddy Reports' }}
+          SP_MASTER_PATH: ${{ vars.SP_MASTER_PATH }}
+          SP_MASTER_SITE_URL: ${{ vars.SP_MASTER_SITE_URL }}
+          SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
+          SP_MASTER_COPY_PATH: ${{ vars.SP_MASTER_COPY_PATH }}
+        run: python vetbuddy_sales_export.py --master-copy

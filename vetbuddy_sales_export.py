@@ -77,6 +77,10 @@ SP_MASTER_PATH = os.environ.get("SP_MASTER_PATH", "")         # e.g. Vetbuddy Ma
 # Optional: the master can live on another site / OneDrive than CRM Upload (default: the same one)
 SP_MASTER_SITE_URL = os.environ.get("SP_MASTER_SITE_URL", "") or SP_SITE_URL
 SP_MASTER_LIBRARY = os.environ.get("SP_MASTER_LIBRARY", "") or SP_LIBRARY
+# 7 Dec 2026: read-only live copy of the master, next to it, kept in step with every master change.
+# People open the copy, so the master itself is not locked when the morning run updates it.
+SP_MASTER_COPY_PATH = os.environ.get("SP_MASTER_COPY_PATH", "") or (
+    re.sub(r"(\.xlsx)?$", " - Live Copy.xlsx", SP_MASTER_PATH.strip("/"), count=1) if SP_MASTER_PATH else "")
 SP_ENABLED = all([SP_TENANT_ID, SP_CLIENT_ID, SP_CLIENT_SECRET, SP_SITE_URL])
 
 logging.basicConfig(
@@ -507,8 +511,46 @@ def sharepoint_update_master(rows: list, month: tuple) -> None:
                                f"- will retry in 2 minutes. SharePoint said: {str(e)[:400]}") from e
         raise
     log.info("Master updated in SharePoint: %s", path)
+    push_master_copy(h, drive, dst)
     for p in (src, dst):
         p.unlink(missing_ok=True)
+
+
+def push_master_copy(h: dict, drive: dict, local: Path) -> bool:
+    """Replace the live copy with `local` (the master as it is now). Never fails the run:
+    if the copy is open somewhere, the next sync (every 30 min) tries again."""
+    if not SP_MASTER_COPY_PATH:
+        return False
+    try:
+        sp_put_file(h, drive["id"], local, SP_MASTER_COPY_PATH.strip("/"))
+        log.info("Live copy updated: %s", SP_MASTER_COPY_PATH)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("Live copy NOT updated (open/locked?) - next sync tries again: %s", str(e)[:300])
+        return False
+
+
+def master_copy_sync() -> int:
+    """Every 30 min: if the master was saved after the live copy (by the export or by hand), copy it again."""
+    if not (SP_ENABLED and SP_MASTER_PATH and SP_MASTER_COPY_PATH):
+        log.error("SharePoint settings / SP_MASTER_PATH missing")
+        return 1
+    h = {"Authorization": f"Bearer {graph_token()}"}
+    drive = sp_drive(h, SP_MASTER_SITE_URL, SP_MASTER_LIBRARY)
+    r = requests.get(f"{GRAPH}/drives/{drive['id']}/root:/{quote(SP_MASTER_PATH.strip('/'))}", headers=h, timeout=60)
+    _check(r, "Finding master")
+    m_time = r.json().get("lastModifiedDateTime", "")
+    r = requests.get(f"{GRAPH}/drives/{drive['id']}/root:/{quote(SP_MASTER_COPY_PATH.strip('/'))}", headers=h, timeout=60)
+    c_time = r.json().get("lastModifiedDateTime", "") if r.status_code == 200 else ""
+    if c_time and c_time >= m_time:
+        log.info("Live copy is up to date (master saved %s, copy %s)", m_time, c_time)
+        return 0
+    log.info("Master saved %s, copy %s - refreshing the copy", m_time, c_time or "(none yet)")
+    local = OUTPUT_DIR / "_master_work" / "master_copy.xlsx"
+    sp_download_master(h, drive, local)
+    ok = push_master_copy(h, drive, local)
+    local.unlink(missing_ok=True)
+    return 0 if ok else 1
 
 
 # ---------- runs ----------
@@ -815,6 +857,8 @@ def backfill_main() -> int:
 
 
 if __name__ == "__main__":
+    if "--master-copy" in sys.argv:
+        sys.exit(master_copy_sync())
     if "--gofrugal-only" in sys.argv:
         sys.exit(gofrugal_only_main())
     if "--archive" in sys.argv:
