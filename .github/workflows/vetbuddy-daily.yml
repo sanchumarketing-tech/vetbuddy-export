@@ -4,7 +4,7 @@ on:
   schedule:
     # 7 Dec 2026: the morning run is started by "Morning start" (morning-start.yml) - GitHub ran this time 2-9 h late.
     # Times are UTC (IST = UTC + 5:30). GitHub may start a few minutes late.
-    - cron: "17 18 * * *"   # 11:47 PM IST  -> move the day's file to the archive folder
+    - cron: "17 18 * * *"   # 11:47 PM IST -> archive. BACKUP only: cron-job.org starts it (task=archive)
   workflow_dispatch:
     inputs:
       task:
@@ -17,6 +17,10 @@ on:
         type: string
         required: false
 
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -25,6 +29,28 @@ jobs:
       # "archive" for the 11:47 PM schedule; manual runs use the chosen task; otherwise "export"
       TASK: ${{ github.event.schedule == '17 18 * * *' && 'archive' || inputs.task || 'export' }}
     steps:
+      # 8 Dec 2026: the 11:47 PM archive is started by cron-job.org (GitHub's own timer is kept only as a backup).
+      # Time limit: the archive runs once a day; a late GitHub start outside 11:30-11:59 PM IST is skipped.
+      - name: Archive time check
+        if: env.TASK == 'archive'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          now=$(TZ=Asia/Kolkata date +%H%M); today=$(TZ=Asia/Kolkata date +%F)
+          if [ "$EVENT" = "schedule" ] && { [ "$now" -lt 2330 ] || [ "$now" -gt 2359 ]; }; then
+            echo "Started by GitHub at $now IST - outside 11:30-11:59 PM, skipped."; echo "SKIP=yes" >> "$GITHUB_ENV"; exit 0
+          fi
+          since=$(date -u -d "$today 00:00 +0530" +%Y-%m-%dT%H:%M:%SZ)
+          for id in $(gh api "repos/${{ github.repository }}/actions/workflows/vetbuddy-daily.yml/runs?per_page=20&created=>=$since" \
+                       --jq ".workflow_runs[] | select(.id != ${{ github.run_id }}) | .id"); do
+            if gh api "repos/${{ github.repository }}/actions/runs/$id/jobs" \
+                 --jq '.jobs[].steps[] | select(.name=="Run archive" and .conclusion=="success") | .name' | grep -q .; then
+              echo "Archive already done today (run $id) - skipped."; echo "SKIP=yes" >> "$GITHUB_ENV"; exit 0
+            fi
+          done
+          echo "SKIP=no" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -34,6 +60,7 @@ jobs:
       - run: pip install requests xlrd openpyxl "psycopg[binary]"
 
       - name: Run ${{ env.TASK }}
+        if: env.SKIP != 'yes'
         env:
           VETBUDDY_USER: ${{ secrets.VETBUDDY_USER }}
           VETBUDDY_PASS: ${{ secrets.VETBUDDY_PASS }}
