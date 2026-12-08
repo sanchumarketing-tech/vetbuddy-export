@@ -144,7 +144,9 @@ def cutoff_day(today):
 
 
 def date_col(g, report):
-    return g.col(report.get("DATE_COLUMN")) or g.col(report.get("FALLBACK_DATE_COLUMN"))
+    # "Call Date" (the call's own date and time). The drag-down "Date" column is not used: its formula reads
+    # the day and month the wrong way round for days 1-12 (5 Dec 2026 shows as 12 May 2026).
+    return g.col(report.get("FALLBACK_DATE_COLUMN")) or g.col(report.get("DATE_COLUMN"))
 
 
 def push_day(g, report, day, first, last):
