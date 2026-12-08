@@ -93,7 +93,10 @@ def archive_csv(report, day, header, rows, if_present):
     for ext in ((".xlsx", ".xls") if if_present == "replace" else (".csv", ".xlsx", ".xls")):
         try:                                     # never overwrite a file the old download saved
             arch.download(f"{folder.strip('/')}/{report.file_prefix}_{day.isoformat()}{ext}")
-            raise cf.RunError(f"The archive already has a {ext} file for {day} - nothing changed")
+            # 8 Dec 2026: kept as it is and the master is still written (the master has its own day check;
+            # the full old master left days archived but not written)
+            log.info("The archive already has a %s file for %s - kept as it is", ext, day)
+            return
         except cf.RunError as e:
             if "already has" in str(e):
                 raise
@@ -103,9 +106,16 @@ def archive_csv(report, day, header, rows, if_present):
 
 
 def write_graph(args, report, day, recs, sp, path):
-    """25 Nov 2026: append into the master on SharePoint through the Excel service (no download of the ~1M-row file)."""
+    """25 Nov 2026: append into the master on SharePoint through the Excel service (no download of the ~1M-row file).
+    8 Dec 2026 (call logs): the old master is full - from December 2026 each month has its own file
+    (calllog_gsheet.py), and after the day is added its rows go to the Google Sheet copy too."""
     import graph_excel as gx
-    gs = gx.GraphSheet(sp, path, sheet=report.get("SHEET"), header_row=report.get("HEADER_ROW") or 1)
+    import calllog_gsheet as cg
+    template = None
+    monthly = report is cf.CALL_LOGS and cg.month_path(day)
+    if monthly:
+        path, template = cg.ensure_month_file(sp, day, report)
+    gs = gx.GraphSheet(sp, path, sheet=report.get("SHEET"), header_row=report.get("HEADER_ROW") or 1, template=template)
     try:
         header = gs.data_header()
         keys = [cf.norm(h) for h in header]
@@ -131,8 +141,11 @@ def write_graph(args, report, day, recs, sp, path):
             raise cf.RunError(f"The master has {gs.last:,} rows; {len(rows):,} more would pass Excel's 1,048,576-row limit. "
                               "Start a new master file (see README) - nothing changed.")
         req = [x.strip() for x in (report.get("FORMULA_COLUMNS") or "").split(",") if x.strip()]
+        first = gs.last + 1
         gs.append(header, rows, required_formula_cols=req)
-        log.info("Done: %d calls for %s added to the master sheet (rows now %d)", len(rows), day, gs.last)
+        log.info("Done: %d calls for %s added to the master sheet %s (rows now %d)", len(rows), day, path, gs.last)
+        if monthly:
+            cg.push_day(gs, report, day, first, gs.last)
         if gs.last > 1_000_000:
             log.warning("The master has %d of Excel's 1,048,576 rows - about %d days left at this rate",
                         gs.last, (1_048_576 - gs.last) // max(len(rows), 1))

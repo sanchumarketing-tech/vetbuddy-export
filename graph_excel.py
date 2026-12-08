@@ -63,8 +63,10 @@ def is_time_fmt(fmt):
 
 
 class GraphSheet:
-    def __init__(self, sp, path, sheet=None, header_row=1):
-        self.sp, self.hr = sp, int(header_row)
+    def __init__(self, sp, path, sheet=None, header_row=1, template=None):
+        # template (8 Dec 2026): (formula, numberFormat row, sample row) taken from another file, used while this
+        # file has no data rows yet (a new monthly file) - see bottom()
+        self.sp, self.hr, self.template = sp, int(header_row), template
         meta = sp._get(sp._item(path)).json()
         self.base = f"{GRAPH}/drives/{sp.drive}/items/{meta['id']}/workbook"
         log.info("Excel service: %s (%.0f MB)", meta.get("name"), (meta.get("size") or 0) / 1e6)
@@ -124,6 +126,8 @@ class GraphSheet:
         """{row: date} for the bottom `depth` rows, from the first of `cols` that has a date."""
         lo = max(self.hr + 1, self.last - depth + 1)
         out = {}
+        if self.last <= self.hr:          # no data rows yet
+            return out
         for ci in [c for c in cols if c]:
             vals = self.range(f"{col_letter(ci)}{lo}:{col_letter(ci)}{self.last}", "values")["values"]
             for k, (v,) in enumerate(vals):
@@ -139,6 +143,8 @@ class GraphSheet:
     # ---------------------------------------------------------------- bottom rows
     def bottom(self):
         """Formats, sample values and drag-down formulas from the bottom 50 rows (read once)."""
+        if getattr(self, "_bottom", None) is None and self.last <= self.hr and self.template:
+            self._bottom = self.template
         if getattr(self, "_bottom", None) is None:
             look = max(self.hr + 1, self.last - 49)
             block = self.range(f"A{look}:{self.lastcol}{self.last}", "formulasR1C1,numberFormat,values")
@@ -257,6 +263,17 @@ class GraphSheet:
         self.last = new_last
         self._bottom = None
         return len(rows)
+
+    def read_rows(self, first, last, chunk=5000):
+        """Stored values of rows first..last (A..last column), in chunks - what Excel shows, formulas computed."""
+        out = []
+        for a in range(first, last + 1, chunk):
+            b = min(last, a + chunk - 1)
+            out += self.range(f"A{a}:{self.lastcol}{b}", "values")["values"]
+        return out
+
+    def header_values(self):
+        return [self.headers.get(ci, "") for ci in range(1, self.ncol + 1)]
 
     def clear_rows(self, first, last):
         """Empty rows first..last (they must be the last rows), so a day can be written again."""
