@@ -2,10 +2,10 @@
 """
 Backend Call Log: monthly master files + Google Sheet copy of the last 3 months (8 Dec 2026).
 
-* "Backend Call Log Report.xlsx" reached Excel's row limit (1,045,908 of 1,048,576 rows) on 8 Dec 2026.
-  From December 2026 every month has its own file: "Backend Call Log Report 2026-12.xlsx", ... (same folder).
-  A new month's file is made from the previous file: same header row, same column formats and drag-down
-  formulas; the old file is left as it is.
+* "Backend Call Log Report.xlsx" reached Excel's row limit (1,045,908 of 1,048,576 rows, last day 5 Dec 2026).
+  From 6 Dec 2026 the calls go to "Backend Call Log Report 2.xlsx" (same folder), made from the old file:
+  same header row, same column formats and drag-down formulas; the old file is left as it is.
+  (SP_CALLLOG_MONTHLY_PATH may hold {month} = YYYY-MM for one file per month; now it is one fixed file.)
 * Google Sheet copy (Apps Script web app gsheet/master_2026/Code.gs, target 'calllog'):
   after each day is added to the master, that day's rows (as Excel stores them) replace the day at the bottom
   of the sheet and rows older than 3 months are removed from the top. --rebuild fills it from scratch.
@@ -32,7 +32,7 @@ log = cf.log
 GS_URL = os.environ.get("GSHEET_MASTER_URL", "")
 GS_TOKEN = os.environ.get("GSHEET_MASTER_TOKEN", "")
 MONTHS = int(os.environ.get("GSHEET_CALLLOG_MONTHS") or 3)
-FIRST_MONTHLY = date(2026, 12, 1)          # first month with its own file
+FIRST_MONTHLY = date(2026, 12, 6)          # first day in the new file (the old one ends on 5 Dec 2026)
 CHUNK = 4000
 
 
@@ -58,7 +58,10 @@ def exists(sp, path):
 
 
 def prev_path(sp, day):
-    """The newest earlier master: last month's file, ..., or the old file."""
+    """The newest earlier master: the new file itself once it exists, else last month's file, ..., or the old file."""
+    p = month_path(day)
+    if p and "{month}" not in monthly_template() and exists(sp, p):
+        return p
     d = date(day.year, day.month, 1)
     while d > FIRST_MONTHLY:
         d = date(d.year - (d.month == 1), 12 if d.month == 1 else d.month - 1, 1)
@@ -170,13 +173,18 @@ def rebuild(report):
     sources = []                                          # (path, from_day, to_day_exclusive)
     if cut < FIRST_MONTHLY:
         sources.append((old_path(), cut, FIRST_MONTHLY))
-    d = max(cut, FIRST_MONTHLY)
-    while d <= date.today():
-        p = month_path(d)
+    if "{month}" not in monthly_template():
+        p = month_path(FIRST_MONTHLY)
         if p and exists(sp, p):
-            nxt = date(d.year + (d.month == 12), 1 if d.month == 12 else d.month + 1, 1)
-            sources.append((p, d, nxt))
-        d = date(d.year + (d.month == 12), 1 if d.month == 12 else d.month + 1, 1)
+            sources.append((p, max(cut, FIRST_MONTHLY), date(2100, 1, 1)))
+    else:
+        d = max(cut, FIRST_MONTHLY)
+        while d <= date.today():
+            p = month_path(d)
+            if p and exists(sp, p):
+                nxt = date(d.year + (d.month == 12), 1 if d.month == 12 else d.month + 1, 1)
+                sources.append((p, d, nxt))
+            d = date(d.year + (d.month == 12), 1 if d.month == 12 else d.month + 1, 1)
     plan, header, fmts, total = [], None, None, 0
     for path, lo, hi in sources:
         g = gx.GraphSheet(sp, path, sheet=report.get("SHEET"), header_row=report.get("HEADER_ROW") or 1)
@@ -239,13 +247,32 @@ def rebuild(report):
     return 0
 
 
+def peek(report):
+    """Headers, formats and value TYPES of the bottom row (numbers shown, text hidden) - for checking."""
+    sp = cf.SharePoint.from_env(f"{report.prefix}_SITE_URL", f"{report.prefix}_LIBRARY")
+    for path in [old_path(), month_path(FIRST_MONTHLY)]:
+        if not path or not exists(sp, path):
+            continue
+        g = gx.GraphSheet(sp, path, sheet=report.get("SHEET"), header_row=report.get("HEADER_ROW") or 1)
+        formula, fmt, sample = g.bottom()
+        log.info("%s: date column = %s", path, date_col(g, report))
+        for ci in range(1, g.ncol + 1):
+            v = sample[ci - 1]
+            shown = v if isinstance(v, (int, float)) else (f"text({len(str(v))})" if v not in (None, "") else "-")
+            log.info("  %2d %-28s fmt=%-22s formula=%-5s value=%s", ci, str(g.headers.get(ci, ""))[:28],
+                     str(fmt[ci - 1])[:22], ci in formula, shown)
+        g.close()
+    return 0
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rebuild", action="store_true")
+    ap.add_argument("--peek", action="store_true")
     a = ap.parse_args()
     cf.setup_logging()
     try:
-        sys.exit(rebuild(cf.CALL_LOGS) if a.rebuild else 0)
+        sys.exit(rebuild(cf.CALL_LOGS) if a.rebuild else peek(cf.CALL_LOGS) if a.peek else 0)
     except cf.RunError as e:
         log.error("%s", e)
         sys.exit(1)

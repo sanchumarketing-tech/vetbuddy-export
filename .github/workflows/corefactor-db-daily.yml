@@ -18,6 +18,10 @@ on:
         description: "Only rebuild the Google Sheet copy of the call log (last 3 months)"
         type: boolean
         default: false
+      peek:
+        description: "Only show the master's columns and formats (check)"
+        type: boolean
+        default: false
       if_present:
         type: choice
         options: [skip, replace]
@@ -58,14 +62,16 @@ jobs:
           SP_LEADBOX_SITE_URL: ${{ vars.SP_LEADBOX_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
           SP_LEADBOX_LIBRARY: ${{ vars.SP_LEADBOX_LIBRARY || 'Documents' }}
           SP_LEADBOX_MASTER_PATH: ${{ vars.SP_LEADBOX_MASTER_PATH || 'Sanchu Reports/Backend Leadbox Report.xlsx' }}
-          # 8 Dec 2026: the old master is full - one file per month from December 2026 (calllog_gsheet.py)
-          SP_CALLLOG_MONTHLY_PATH: "Sanchu Reports/Backend Call Log Report {month}.xlsx"
+          # 8 Dec 2026: the old master is full (ends 5 Dec 2026) - from 6 Dec the calls go to "Backend Call Log Report 2.xlsx"
+          SP_CALLLOG_MONTHLY_PATH: "Sanchu Reports/Backend Call Log Report 2.xlsx"
           GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
           GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
           IN_DATE: ${{ inputs.date }}
           IN_IF: ${{ inputs.if_present || 'skip' }}
           IN_REBUILD: ${{ inputs.rebuild_gsheet }}
+          IN_PEEK: ${{ inputs.peek }}
         run: |
+          if [ "$IN_PEEK" = "true" ]; then python calllog_gsheet.py --peek; exit $?; fi
           if [ "$IN_REBUILD" = "true" ]; then python calllog_gsheet.py --rebuild; exit $?; fi
           if [[ "$IN_DATE" == *..* ]]; then
             d="${IN_DATE%%..*}"; end="${IN_DATE##*..}"; rc=0
