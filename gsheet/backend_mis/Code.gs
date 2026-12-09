@@ -609,7 +609,7 @@ function bmRebuildAll_() { REPORTS.forEach(function (n) { bmBuild_(n); }); try {
 // =================================================================== Social Media tab (9 Dec 2026)
 // The tab the team made ("social media", any case). Agents side by side, monthly target per agent.
 var SM_ROWS = [['Agent 1', 'Salma Haseena'], ['Agent 2', 'Rajeswari'], ['Agent 3', ''], ['Agent 4', ''],
-  ['Monthly target (appointments created, per agent)', 100], ['Period', 'Salary month'], ['Custom From', ''], ['Custom To', '']];
+  ['Target per salary month (completed appointments, per agent)', 100], ['Period', 'Salary month'], ['Custom From', ''], ['Custom To', '']];
 function bmSmSheet_() {
   var s = SpreadsheetApp.getActive().getSheets().filter(function (x) { return x.getName().trim().toLowerCase() === 'social media'; });
   return s.length ? s[0] : null;
@@ -649,9 +649,9 @@ function bmBuildSM_() {
   sh.getRange(1, 1).setValue('Social Media Team - Agents Side by Side').setFontSize(14).setFontWeight('bold').setFontColor(C.title);
   sh.getRange(2, 1).setValue('Last refreshed: ' + (last.at || '-') + '   |   Data up to: ' + (last.upto ? bmFmtD_(last.upto) : '-') + ' (day -1)').setFontColor(C.note).setFontStyle('italic');
   var sal = bmSalary_(bmYesterday_());
-  var notes = ['Period: ' + p.label + '   |   Target: ' + target + ' appointments created per agent per salary month (21st to 20th)',
+  var notes = ['Period: ' + p.label + '   |   Target: ' + target + ' COMPLETED appointments per agent per salary month (21st to 20th)',
     'Created = appointments the agent created that day (any appointment day). Booked = appointments ON that day created by the agent.',
-    'Visited = booked customer billed on the appointment day. Target progress = appointments created in the salary month ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t) + ' (up to yesterday).'];
+    'Visited = booked customer billed on the appointment day. Target progress = the agent\'s appointments with status Completed (Check Out / Completed), appointment day in the salary month ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t) + ' (up to yesterday).'];
   var miss = ags.filter(function (a) { return !a.found; }).map(function (a) { return a.typed; });
   if (miss.length) notes.push('Not found on the Agents tab: ' + miss.join(', ') + ' - check the spelling (Agents tab, column C).');
   sh.getRange(4, 4, notes.length, 1).setValues(notes.map(function (x) { return [x]; })).setFontColor(C.note);
@@ -664,12 +664,13 @@ function bmBuildSM_() {
   var day = function (d) { return byDay[d] || (byDay[d] = ags.map(z)); };
   bmReadCd_().forEach(function (r) {
     var i = who(r[3]); if (i == null) return;
-    if (r[0] >= m0 && r[0] <= y) mtd[i]++;
     if (r[0] < p.f || r[0] > p.t) return;
     per[i][0]++; day(r[0])[i][0]++;
   });
   bmReadAd_().forEach(function (r) {
-    var i = who(r[A.BY]); if (i == null || r[A.D] < p.f || r[A.D] > p.t) return;
+    var i = who(r[A.BY]); if (i == null) return;
+    if (r[A.SG] === SG[0] && r[A.D] >= m0 && r[A.D] <= y) mtd[i]++;   // target = completed appointments in the salary month
+    if (r[A.D] < p.f || r[A.D] > p.t) return;
     [per[i], day(r[A.D])[i]].forEach(function (m) {
       m[1]++; if (r[A.VIS] === 'Yes') { m[2]++; m[3] += Number(r[A.AMT]) || 0; }
       var g = SG.indexOf(r[A.SG]); if (g >= 0 && g <= 2) m[4 + g]++;
@@ -678,13 +679,13 @@ function bmBuildSM_() {
   var row = start;
   // 1. this month vs target
   var dim = bmDays_(sal.f, sal.t), done = bmDays_(sal.f, y), left = dim - done;
-  var tr = [['Created in salary month (to ' + bmFmtD_(y) + ')'].concat(mtd), ['Monthly target'].concat(ags.map(function () { return target; })),
+  var tr = [['Completed appointments in salary month (to ' + bmFmtD_(y) + ')'].concat(mtd), ['Monthly target'].concat(ags.map(function () { return target; })),
     ['Achieved %'].concat(mtd.map(function (x) { return bmPct_(x, target); })),
     ['Remaining'].concat(mtd.map(function (x) { return Math.max(0, target - x); })),
     ['Expected by now (on pace)'].concat(ags.map(function () { return Math.round(target * done / dim); })),
     ['Days left in salary month (from today)'].concat(ags.map(function () { return left; })),
     ['Needed per day to reach target'].concat(mtd.map(function (x) { return left > 0 ? bmR1_(Math.max(0, target - x) / left) : 0; }))];
-  row = bmTable_(sh, row, 'Salary month target - ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t), ['Measure'].concat(ags.map(function (a) { return a.name; })), tr, false);
+  row = bmTable_(sh, row, 'Salary month target (completed appointments) - ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t), ['Measure'].concat(ags.map(function (a) { return a.name; })), tr, false);
   // 2. side by side for the period
   var lab = ['Appointment Created Count', 'Appointment Booked Count', 'Visited', 'Visited % (of booked)', 'Visit Revenue (Rs)', 'Completed', 'No Show', 'Cancelled', 'No Show % (of booked)'];
   var cell = function (m, k) { return k === 3 ? bmPct_(m[2], m[1]) : k === 4 ? Math.round(m[3]) : k === 8 ? bmPct_(m[5], m[1]) : m[k > 4 ? k - 1 : k]; };
