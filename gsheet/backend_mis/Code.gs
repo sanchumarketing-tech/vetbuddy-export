@@ -39,15 +39,15 @@ var BM = {
 // backend agents and their VetBuddy logins (from the Call Desk agent list)
 var PREFILL = [];   // [name, team, 'login1,login2']
 
-var T = { AG: 'Agent Wise Report', AGT: 'Agents', LOG: 'Run Log', AD: 'Appt Data', BC: 'Bills Cache', LISTS: 'Lists' };
-var ORDER = [T.AG, T.AGT, T.LOG, T.AD, T.BC, T.LISTS];
+var T = { AG: 'Agent Wise Report', DW: 'Date Wise Report', AGT: 'Agents', LOG: 'Run Log', AD: 'Appt Data', BC: 'Bills Cache', LISTS: 'Lists' };
+var ORDER = [T.AG, T.DW, T.AGT, T.LOG, T.AD, T.BC, T.LISTS];
 var HIDDEN = [T.AGT, T.LOG, T.AD, T.BC, T.LISTS];
 // tabs made by earlier versions of this script - removed
 var OLD_TABS = ['Appointment Report', 'Appointment List', 'Charts', 'Inbound Report', 'Outbound Report', 'Inbound Hourly', 'Outbound Hourly',
   'Not Connected List', 'Visited List', 'Agg', 'Missed Data', 'Visit Data', 'Calls'];
 var BC_H = ['File', 'Phone|Date', 'Amount', 'Units (json)'];
 var LIMIT_MS = 240000;   // stop and continue in a fresh run after 4 minutes (Google stops a run at 6)
-var REPORTS = [T.AG];
+var REPORTS = [T.AG, T.DW];
 
 var AD_H = ['Appt Date', 'Appt Time', 'Appointment ID', 'Created By', 'Client', 'Patient', 'Phone', 'Status', 'Status Group',
   'Appointment Type', 'Clinic', 'Visited', 'Bill Amount', 'Billed Unit', 'Creation Time'];
@@ -421,6 +421,7 @@ function bmHeader_(sh, h, textCols) {
 
 var FILTERS = {};
 FILTERS[T.AG] = ['unit', 'period'];
+FILTERS[T.DW] = ['unit', 'period'];   // 9 Dec 2026: date-wise tab
 
 function bmFilterRows_(name) {
   var rows = [];
@@ -598,6 +599,7 @@ function onEdit(e) {
 
 var TITLES = {};
 TITLES[T.AG] = 'Backend Agent Wise Report - VetBuddy Appointment Status & Visited';
+TITLES[T.DW] = 'Backend Date Wise Report - Bookings, Same-day Bookings & Appointment Status';
 var N_APPT = 'Appointments = VetBuddy appointments ON that day created by the agent\'s VetBuddy login (Created By). Status as in VetBuddy.';
 var N_VIS = 'Visited = the customer has a VetBuddy bill on the appointment day (Sales Report file). Revenue = Net Sales - Net Return of those bills.';
 function bmBuild_(name) {
@@ -621,7 +623,10 @@ function bmBuild_(name) {
   var uSel = o.unit && o.unit !== ALL_UNITS ? o.unit : '';
   if (name === T.AG) notes = [(uSel ? 'Unit: ' + uSel + '   |   ' : 'All units   |   ') + 'Period: ' + p.label, N_APPT, N_VIS,
     'Unit = where the customer was billed (visited); appointments not visited count for the clinic they were booked at.'];
+  if (name === T.DW) notes = [(uSel ? 'Unit: ' + uSel + '   |   ' : 'All units   |   ') + 'Period: ' + p.label, N_BOOK, N_SAME, N_APPT, N_VIS];
   sh.getRange(4, 4, notes.length, 1).setValues(notes.map(function (x) { return [x]; })).setFontColor(C.note);
+
+  if (name === T.DW) row = bmBuildDW_(sh, row, p, uSel, info);
 
   if (name === T.AG) {
     ad = bmReadAd_();
@@ -636,6 +641,42 @@ function bmBuild_(name) {
   sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
   for (var cw = 3; cw <= 12; cw++) sh.setColumnWidth(cw, 105);
 }
+// =================================================================== Date Wise Report (9 Dec 2026)
+var N_BOOK = 'Booked = appointments the agent CREATED in the period (VetBuddy Creation Time), whatever the appointment day (only appointment days up to yesterday are in the data).';
+var N_SAME = 'Same-day = booked for the same day it was created (Creation Time day = appointment day).';
+function bmDwHead_() { return ['Booked (created in period)', 'Same-day bookings'].concat(AP_HEAD); }   // AP_HEAD is defined further down
+function bmBuildDW_(sh, row, p, uSel, info) {
+  var ad = bmReadAd_();
+  if (uSel) ad = ad.filter(function (r) { return bmApUnit_(r) === uSel; });
+  var byAg = {}, byDay = {}, tot = bmZero_(9);
+  var get = function (o, k) { return o[k] || (o[k] = bmZero_(9)); };   // [booked, sameDay, appts, comp, noshow, canc, others, visited, revenue]
+  ad.forEach(function (r) {
+    var a = bmWho_(info, 'V', String(r[A.BY])); if (!a.inc) return;
+    var k = a.name + '\u0001' + a.team, cd = bmYmd_(r[A.CR]), ap = r[A.D];
+    if (cd && cd >= p.f && cd <= p.t) {
+      get(byAg, k)[0]++; get(byDay, cd)[0]++; tot[0]++;
+      if (cd === ap) { byAg[k][1]++; byDay[cd][1]++; tot[1]++; }
+    }
+    if (ap >= p.f && ap <= p.t) {
+      var j = 3 + Math.max(0, SG.indexOf(r[A.SG]));
+      [get(byAg, k), get(byDay, ap), tot].forEach(function (m) {
+        m[2]++; m[j]++;
+        if (r[A.VIS] === 'Yes') { m[7]++; m[8] += Number(r[A.AMT]) || 0; }
+      });
+    }
+  });
+  var line = function (m) { return [m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], bmPct_(m[7], m[2]), Math.round(m[8])]; };
+  var keys = Object.keys(byAg).sort(function (a, b) { return (byAg[b][0] + byAg[b][2]) - (byAg[a][0] + byAg[a][2]); });
+  var rr = keys.map(function (k) { var s = k.split('\u0001'); return [s[0], s[1]].concat(line(byAg[k])); });
+  rr.push(['TOTAL', ''].concat(line(tot)));
+  row = bmTable_(sh, row, 'Agent-wise - ' + (uSel ? uSel + ' - ' : 'all units - ') + p.label, ['Agent', 'Team'].concat(bmDwHead_()), rr, true);
+  var days = Object.keys(byDay).filter(function (d) { return d >= p.f && d <= p.t; }).sort();
+  var dr = days.map(function (d) { return [bmFmtD_(d), bmDow_(d)].concat(line(byDay[d])); });
+  if (dr.length > 1) dr.push(['TOTAL', ''].concat(line(tot)));
+  row = bmTable_(sh, row + 1, 'Day by day - ' + (uSel ? uSel + ' - ' : 'all units - ') + 'all backend agents', ['Date', 'Day'].concat(bmDwHead_()), dr, dr.length > 1);
+  return row;
+}
+function bmDow_(ymd) { var p = ymd.split('-'); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()]; }
 function bmSum_(a, b) { if (b) for (var i = 0; i < a.length; i++) a[i] += b[i]; }
 
 var AP_HEAD = ['Appointments', 'Completed', 'No Show', 'Cancelled', 'Others (Waiting / Attending / Pending)', 'Visited (bill on appt day)', 'Visited %', 'Visit Revenue (Rs)'];
