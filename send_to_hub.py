@@ -61,11 +61,21 @@ def main(paths):
     files = [{"name": os.path.basename(p), "sheets": read_sheets(p)} for p in paths]
     body = json.dumps({"key": key, "source": "GitHub job", "files": files})
     print(f"Sending {len(files)} file(s), {len(body) / 1e6:.1f} MB, to the hub …")
-    r = requests.post(url, data=body, headers={"Content-Type": "application/json"}, timeout=600, allow_redirects=True)
-    try:
-        res = r.json()
-    except ValueError:
-        sys.exit(f"Hub reply was not understood (HTTP {r.status_code}): {r.text[:300]}")
+    # 9 Dec 2026: when two sends reach the hub at the same moment, Google answers one of them with an error page
+    # (HTML) instead of the hub's reply - wait and send again (up to 4 tries) instead of losing the day.
+    import time
+    for attempt in range(1, 5):
+        try:
+            r = requests.post(url, data=body, headers={"Content-Type": "application/json"}, timeout=600,
+                              allow_redirects=True)
+            res = r.json()
+            break
+        except (ValueError, requests.RequestException) as e:
+            what = f"HTTP {r.status_code}" if isinstance(e, ValueError) else str(e)[:120]
+            if attempt == 4:
+                sys.exit(f"Hub reply was not understood after 4 tries ({what})")
+            print(f"Hub busy / reply not understood ({what}) - trying again in {60 * attempt} s")
+            time.sleep(60 * attempt)
     print(res.get("message", ""))
     for x in res.get("results", []):
         print(("OK   " if x.get("ok") else "FAIL ") + x.get("mis", "") + " — " + x.get("message", ""))

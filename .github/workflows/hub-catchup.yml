@@ -18,7 +18,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for f in vetbuddy-to-hub.yml corefactor-to-hub.yml; do
+          for f in vetbuddy-to-hub.yml corefactor-to-hub.yml; do     # one after the other: the hub takes one at a time
             gh api -X POST "repos/${{ github.repository }}/actions/workflows/$f/dispatches" -f ref=main \
               -f 'inputs[catchup]=true' && echo "started $f (catch-up)" || echo "::warning::could not start $f"
+            sleep 150
           done
