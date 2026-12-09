@@ -57,7 +57,7 @@ var SRC_CF = 'Corefactor number', SRC_VB = 'VetBuddy login';
 
 var PERIODS = ['Yesterday', 'Last 7 days', 'This month', 'Last month', 'All data', 'Custom range'];
 var SG = ['Completed', 'No Show', 'Cancelled', 'Others'];
-var ALL_AG = 'All agents', ALL_UNITS = 'All units';
+var ALL_AG = 'All agents', ALL_UNITS = 'All units', ALL_PROC = 'All processes';
 // unit of an appointment: where the customer was billed (visited), else the clinic it was booked at
 function bmApUnit_(r) { return r[A.VIS] === 'Yes' && String(r[A.BU]).trim() ? String(r[A.BU]).trim() : String(r[A.UN]).trim(); }
 var C = { title: '#1f3864', head: '#1f4e78', headTxt: '#ffffff', sec: '#d9e1f2', yellow: '#fff2cc', total: '#e2efda', note: '#595959', band: '#f7f9fc' };
@@ -421,11 +421,13 @@ function bmHeader_(sh, h, textCols) {
 
 var FILTERS = {};
 FILTERS[T.AG] = ['unit', 'period'];
-FILTERS[T.DW] = ['unit', 'period'];   // 9 Dec 2026: date-wise tab
+FILTERS[T.DW] = ['process', 'agent', 'unit', 'period'];   // 9 Dec 2026: date-wise tab (Process = the agent's team)
 
 function bmFilterRows_(name) {
   var rows = [];
   FILTERS[name].forEach(function (k) {
+    if (k === 'process') rows.push(['Process', ALL_PROC]);
+    if (k === 'agent') rows.push(['Agent', ALL_AG]);
     if (k === 'unit') rows.push(['Unit', ALL_UNITS]);
     if (k === 'period') rows.push(['Period', 'Yesterday'], ['Custom From', ''], ['Custom To', '']);
   });
@@ -444,6 +446,7 @@ function bmSetupFilters_(sh, name) {
     if (/^Agent/.test(lab)) rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('B2:B400'), true).setAllowInvalid(true).build();
     else if (lab === 'Period') rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('A2:A' + (PERIODS.length + 1)), true).build();
     else if (lab === 'Unit') rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('C2:C200'), true).build();
+    else if (lab === 'Process') rule = SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('D2:D100'), true).build();
     else if (lab === 'Status') rule = SpreadsheetApp.newDataValidation().requireValueInList(['All'].concat(SG).concat(['Visited', 'Not visited']), true).build();
     else if (/^Custom/.test(lab)) { rule = SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build(); cell.setNumberFormat('dd-MMM-yyyy'); }
     if (rule) cell.setDataValidation(rule);
@@ -459,6 +462,7 @@ function bmFilterVals_(sh, name) {
     if (/^Agent/.test(lab)) { if (String(x).trim()) o.agents.push(String(x).trim()); }
     else if (lab === 'Period') o.period = String(x || 'Yesterday');
     else if (lab === 'Unit') o.unit = String(x || ALL_UNITS).trim();
+    else if (lab === 'Process') o.proc = String(x || ALL_PROC).trim();
     else if (lab === 'Custom From') o.cf = x;
     else if (lab === 'Custom To') o.ct = x;
     else if (lab === 'Status') o.status = String(x || 'All');
@@ -535,6 +539,9 @@ function bmUpdateLists_() {
   var ul = [ALL_UNITS].concat(Object.keys(us).sort());
   li.getRange(1, 3).setValue('Unit'); li.getRange('C2:C200').clearContent();
   li.getRange(2, 3, ul.length, 1).setValues(ul.map(function (x) { return [x]; }));
+  var pl = [ALL_PROC].concat(Object.keys(teams).sort());   // Process = the agent's team (Agents tab)
+  li.getRange(1, 4).setValue('Process'); li.getRange('D2:D100').clearContent();
+  li.getRange(2, 4, pl.length, 1).setValues(pl.map(function (x) { return [x]; }));
 }
 function bmSel_(chosen, info) {
   var s = {}, any = false;
@@ -623,10 +630,11 @@ function bmBuild_(name) {
   var uSel = o.unit && o.unit !== ALL_UNITS ? o.unit : '';
   if (name === T.AG) notes = [(uSel ? 'Unit: ' + uSel + '   |   ' : 'All units   |   ') + 'Period: ' + p.label, N_APPT, N_VIS,
     'Unit = where the customer was billed (visited); appointments not visited count for the clinic they were booked at.'];
-  if (name === T.DW) notes = [(uSel ? 'Unit: ' + uSel + '   |   ' : 'All units   |   ') + 'Period: ' + p.label, N_BOOK, N_SAME, N_APPT, N_VIS];
+  var pSel = o.proc && o.proc !== ALL_PROC ? o.proc : '';
+  if (name === T.DW) notes = [(pSel ? 'Process: ' + pSel + '   |   ' : 'All processes   |   ') + (uSel ? 'Unit: ' + uSel + '   |   ' : 'All units   |   ') + 'Period: ' + p.label, N_BOOK, N_SAME, N_APPT, N_VIS];
   sh.getRange(4, 4, notes.length, 1).setValues(notes.map(function (x) { return [x]; })).setFontColor(C.note);
 
-  if (name === T.DW) row = bmBuildDW_(sh, row, p, uSel, info);
+  if (name === T.DW) row = bmBuildDW_(sh, row, p, uSel, info, pSel, sel);
 
   if (name === T.AG) {
     ad = bmReadAd_();
@@ -645,13 +653,13 @@ function bmBuild_(name) {
 var N_BOOK = 'Booked = appointments the agent CREATED in the period (VetBuddy Creation Time), whatever the appointment day (only appointment days up to yesterday are in the data).';
 var N_SAME = 'Same-day = booked for the same day it was created (Creation Time day = appointment day).';
 function bmDwHead_() { return ['Booked (created in period)', 'Same-day bookings'].concat(AP_HEAD); }   // AP_HEAD is defined further down
-function bmBuildDW_(sh, row, p, uSel, info) {
+function bmBuildDW_(sh, row, p, uSel, info, pSel, sel) {
   var ad = bmReadAd_();
   if (uSel) ad = ad.filter(function (r) { return bmApUnit_(r) === uSel; });
   var byAg = {}, byDay = {}, tot = bmZero_(9);
   var get = function (o, k) { return o[k] || (o[k] = bmZero_(9)); };   // [booked, sameDay, appts, comp, noshow, canc, others, visited, revenue]
   ad.forEach(function (r) {
-    var a = bmWho_(info, 'V', String(r[A.BY])); if (!a.inc) return;
+    var a = bmWho_(info, 'V', String(r[A.BY])); if (!a.inc || (pSel && a.team !== pSel) || (sel && !sel[a.name])) return;
     var k = a.name + '\u0001' + a.team, cd = bmYmd_(r[A.CR]), ap = r[A.D];
     if (cd && cd >= p.f && cd <= p.t) {
       get(byAg, k)[0]++; get(byDay, cd)[0]++; tot[0]++;
@@ -669,11 +677,11 @@ function bmBuildDW_(sh, row, p, uSel, info) {
   var keys = Object.keys(byAg).sort(function (a, b) { return (byAg[b][0] + byAg[b][2]) - (byAg[a][0] + byAg[a][2]); });
   var rr = keys.map(function (k) { var s = k.split('\u0001'); return [s[0], s[1]].concat(line(byAg[k])); });
   rr.push(['TOTAL', ''].concat(line(tot)));
-  row = bmTable_(sh, row, 'Agent-wise - ' + (uSel ? uSel + ' - ' : 'all units - ') + p.label, ['Agent', 'Team'].concat(bmDwHead_()), rr, true);
+  row = bmTable_(sh, row, 'Agent-wise - ' + (pSel ? pSel + ' - ' : '') + (uSel ? uSel + ' - ' : 'all units - ') + p.label, ['Agent', 'Team'].concat(bmDwHead_()), rr, true);
   var days = Object.keys(byDay).filter(function (d) { return d >= p.f && d <= p.t; }).sort();
   var dr = days.map(function (d) { return [bmFmtD_(d), bmDow_(d)].concat(line(byDay[d])); });
   if (dr.length > 1) dr.push(['TOTAL', ''].concat(line(tot)));
-  row = bmTable_(sh, row + 1, 'Day by day - ' + (uSel ? uSel + ' - ' : 'all units - ') + 'all backend agents', ['Date', 'Day'].concat(bmDwHead_()), dr, dr.length > 1);
+  row = bmTable_(sh, row + 1, 'Day by day - ' + (uSel ? uSel + ' - ' : 'all units - ') + (sel ? 'selected agents' : pSel ? pSel + ' agents' : 'all backend agents'), ['Date', 'Day'].concat(bmDwHead_()), dr, dr.length > 1);
   return row;
 }
 function bmDow_(ymd) { var p = ymd.split('-'); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()]; }
