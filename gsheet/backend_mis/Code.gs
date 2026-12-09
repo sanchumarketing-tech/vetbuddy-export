@@ -56,7 +56,14 @@ var A = { D: 0, TM: 1, ID: 2, BY: 3, CL: 4, PT: 5, PH: 6, ST: 7, SG: 8, TY: 9, U
 var AGT_H = ['Source', 'ID', 'Agent Name (edit)', 'Team (edit)', 'Include (Yes / No)', 'Records (last 30 days)', 'Last Seen'];
 var SRC_CF = 'Corefactor number', SRC_VB = 'VetBuddy login';
 
-var PERIODS = ['Yesterday', 'Last 7 days', 'This month', 'Last month', 'All data', 'Custom range'];
+var PERIODS = ['Yesterday', 'Last 7 days', 'This month', 'Last month', 'Salary month', 'Last salary month', 'All data', 'Custom range'];
+// salary month (9 Dec 2026): 21st of a month to the 20th of the next, e.g. 21 Nov - 20 Dec
+function bmSalary_(ymd) {
+  var d = +ymd.slice(8, 10), m1 = ymd.slice(0, 8) + '21';
+  var f = d >= 21 ? m1 : bmAdd_(ymd.slice(0, 8) + '01', -1).slice(0, 8) + '21';
+  var n = bmAdd_(f.slice(0, 8) + '28', 7).slice(0, 8) + '20';
+  return { f: f, t: n };
+}
 var SG = ['Completed', 'No Show', 'Cancelled', 'Others'];
 var ALL_AG = 'All agents', ALL_UNITS = 'All units', ALL_PROC = 'All processes';
 // unit of an appointment: where the customer was billed (visited), else the clinic it was booked at
@@ -587,6 +594,8 @@ function bmPeriod_(o, maxDate) {
     case 'Last 7 days': f = bmAdd_(y, -6); t = y; break;
     case 'This month': f = y.slice(0, 8) + '01'; t = y; break;
     case 'Last month': { var m1 = bmAdd_(today.slice(0, 8) + '01', -1); f = m1.slice(0, 8) + '01'; t = m1; break; }
+    case 'Salary month': { var sm = bmSalary_(y); f = sm.f; t = sm.t; break; }
+    case 'Last salary month': { var ls = bmSalary_(bmAdd_(bmSalary_(y).f, -1)); f = ls.f; t = ls.t; break; }
     case 'All data': f = BM.START; t = maxDate || y; break;
     case 'Custom range': f = bmParse_(o.cf) || y; t = bmParse_(o.ct) || f; if (t < f) { var x = f; f = t; t = x; } break;
     default: f = y; t = y;
@@ -596,11 +605,111 @@ function bmPeriod_(o, maxDate) {
 }
 
 // =================================================================== rendering
-function bmRebuildAll_() { REPORTS.forEach(function (n) { bmBuild_(n); }); }
+function bmRebuildAll_() { REPORTS.forEach(function (n) { bmBuild_(n); }); try { bmBuildSM_(); } catch (e) {} }
+// =================================================================== Social Media tab (9 Dec 2026)
+// The tab the team made ("social media", any case). Agents side by side, monthly target per agent.
+var SM_ROWS = [['Agent 1', 'Salma Haseena'], ['Agent 2', 'Rajeswari'], ['Agent 3', ''], ['Agent 4', ''],
+  ['Monthly target (appointments created, per agent)', 100], ['Period', 'Salary month'], ['Custom From', ''], ['Custom To', '']];
+function bmSmSheet_() {
+  var s = SpreadsheetApp.getActive().getSheets().filter(function (x) { return x.getName().trim().toLowerCase() === 'social media'; });
+  return s.length ? s[0] : null;
+}
+function bmSmSetup_(sh) {
+  sh.clear(); sh.clearConditionalFormatRules();
+  sh.getRange('A:Z').setFontFamily(BM.FONT).setFontSize(10);
+  var li = SpreadsheetApp.getActive().getSheetByName(T.LISTS);
+  sh.getRange(4, 1, SM_ROWS.length, 2).setValues(SM_ROWS);
+  sh.getRange(4, 1, SM_ROWS.length, 1).setFontWeight('bold').setWrap(true);
+  sh.getRange(4, 2, SM_ROWS.length, 1).setBackground(C.yellow).setFontWeight('bold').setHorizontalAlignment('left');
+  for (var i = 0; i < 4; i++) sh.getRange(4 + i, 2).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('B2:B400'), true).setAllowInvalid(true).build());
+  sh.getRange(8, 2).setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation().requireNumberGreaterThan(0).setAllowInvalid(false).build());
+  sh.getRange(9, 2).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(li.getRange('A2:A' + (PERIODS.length + 1)), true).build());
+  [10, 11].forEach(function (r) { sh.getRange(r, 2).setNumberFormat('dd-MMM-yyyy').setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build()); });
+  sh.getRange(3, 1).setValue('FILTERS  (change the yellow cells - the sheet updates)').setFontWeight('bold').setFontColor(C.title);
+  sh.setColumnWidth(1, 230); sh.setColumnWidth(2, 170);
+}
+function bmBuildSM_() {
+  var sh = bmSmSheet_(); if (!sh) return;
+  if (String(sh.getRange(4, 1).getValue()) !== SM_ROWS[0][0] || String(sh.getRange(8, 1).getValue()) !== SM_ROWS[4][0]) { bmUpdateLists_(); bmSmSetup_(sh); }
+  var v = sh.getRange(4, 2, SM_ROWS.length, 1).getValues().map(function (r) { return r[0]; });
+  var info = bmAgentInfo_(), target = Number(v[4]) || 100;
+  var p = bmPeriod_({ period: String(v[5] || 'This month'), cf: v[6], ct: v[7] }, '');
+  // chosen names -> the agent's name as on the Agents tab (case / spacing ignored, a part of the name is enough)
+  var names = {}; Object.keys(info).forEach(function (k) { names[info[k].name] = 1; });
+  var low = function (s) { return String(s).toLowerCase().replace(/[\s.]+/g, ' ').trim(); };
+  var ags = v.slice(0, 4).map(function (x) { return String(x || '').trim(); }).filter(function (x) { return x; }).map(function (x) {
+    var hit = Object.keys(names).filter(function (n) { return low(n) === low(x); })[0] ||
+      Object.keys(names).filter(function (n) { return low(n).indexOf(low(x)) >= 0 || low(x).indexOf(low(n)) >= 0; })[0];
+    return { typed: x, name: hit || x, found: !!hit };
+  });
+  var start = 4 + SM_ROWS.length + 1, lr = Math.max(sh.getLastRow(), start), lc = Math.max(sh.getLastColumn(), 26);
+  sh.getRange(start, 1, lr - start + 1, lc).breakApart().clear();
+  sh.getRange(1, 3, 1, lc - 2).clear(); sh.getRange(4, 3, start - 4, lc - 2).clear();
+  var last = JSON.parse(PropertiesService.getScriptProperties().getProperty('BM_LAST') || '{}');
+  sh.getRange(1, 1).setValue('Social Media Team - Agents Side by Side').setFontSize(14).setFontWeight('bold').setFontColor(C.title);
+  sh.getRange(2, 1).setValue('Last refreshed: ' + (last.at || '-') + '   |   Data up to: ' + (last.upto ? bmFmtD_(last.upto) : '-') + ' (day -1)').setFontColor(C.note).setFontStyle('italic');
+  var sal = bmSalary_(bmYesterday_());
+  var notes = ['Period: ' + p.label + '   |   Target: ' + target + ' appointments created per agent per salary month (21st to 20th)',
+    'Created = appointments the agent created that day (any appointment day). Booked = appointments ON that day created by the agent.',
+    'Visited = booked customer billed on the appointment day. Target progress = appointments created in the salary month ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t) + ' (up to yesterday).'];
+  var miss = ags.filter(function (a) { return !a.found; }).map(function (a) { return a.typed; });
+  if (miss.length) notes.push('Not found on the Agents tab: ' + miss.join(', ') + ' - check the spelling (Agents tab, column C).');
+  sh.getRange(4, 4, notes.length, 1).setValues(notes.map(function (x) { return [x]; })).setFontColor(C.note);
+  if (!ags.length) return;
+  var idx = {}; ags.forEach(function (a, i) { idx[a.name] = i; });
+  var n = ags.length, z = function () { return [0, 0, 0, 0, 0, 0, 0]; };   // created, booked, visited, revenue, completed, noshow, cancelled
+  var per = ags.map(z), byDay = {}, mtd = ags.map(function () { return 0; });
+  var y = bmYesterday_(), m0 = sal.f;   // target counts the salary month (21st - 20th)
+  var who = function (by) { var a = bmWho_(info, 'V', String(by)); return idx[a.name]; };
+  var day = function (d) { return byDay[d] || (byDay[d] = ags.map(z)); };
+  bmReadCd_().forEach(function (r) {
+    var i = who(r[3]); if (i == null) return;
+    if (r[0] >= m0 && r[0] <= y) mtd[i]++;
+    if (r[0] < p.f || r[0] > p.t) return;
+    per[i][0]++; day(r[0])[i][0]++;
+  });
+  bmReadAd_().forEach(function (r) {
+    var i = who(r[A.BY]); if (i == null || r[A.D] < p.f || r[A.D] > p.t) return;
+    [per[i], day(r[A.D])[i]].forEach(function (m) {
+      m[1]++; if (r[A.VIS] === 'Yes') { m[2]++; m[3] += Number(r[A.AMT]) || 0; }
+      var g = SG.indexOf(r[A.SG]); if (g >= 0 && g <= 2) m[4 + g]++;
+    });
+  });
+  var row = start;
+  // 1. this month vs target
+  var dim = bmDays_(sal.f, sal.t), done = bmDays_(sal.f, y), left = dim - done;
+  var tr = [['Created in salary month (to ' + bmFmtD_(y) + ')'].concat(mtd), ['Monthly target'].concat(ags.map(function () { return target; })),
+    ['Achieved %'].concat(mtd.map(function (x) { return bmPct_(x, target); })),
+    ['Remaining'].concat(mtd.map(function (x) { return Math.max(0, target - x); })),
+    ['Expected by now (on pace)'].concat(ags.map(function () { return Math.round(target * done / dim); })),
+    ['Days left in salary month (from today)'].concat(ags.map(function () { return left; })),
+    ['Needed per day to reach target'].concat(mtd.map(function (x) { return left > 0 ? bmR1_(Math.max(0, target - x) / left) : 0; }))];
+  row = bmTable_(sh, row, 'Salary month target - ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t), ['Measure'].concat(ags.map(function (a) { return a.name; })), tr, false);
+  // 2. side by side for the period
+  var lab = ['Appointment Created Count', 'Appointment Booked Count', 'Visited', 'Visited % (of booked)', 'Visit Revenue (Rs)', 'Completed', 'No Show', 'Cancelled', 'No Show % (of booked)'];
+  var cell = function (m, k) { return k === 3 ? bmPct_(m[2], m[1]) : k === 4 ? Math.round(m[3]) : k === 8 ? bmPct_(m[5], m[1]) : m[k > 4 ? k - 1 : k]; };
+  var sr = lab.map(function (l, k) { return [l].concat(per.map(function (m) { return cell(m, k); })); });
+  row = bmTable_(sh, row + 1, 'Side by side - ' + p.label, ['Measure'].concat(ags.map(function (a) { return a.name; })), sr, false);
+  // 3. day by day: Created / Booked / Visited for each agent
+  var head = ['Date', 'Day'], dr = [];
+  ags.forEach(function (a) { head.push(a.name + ' - Created', a.name + ' - Booked', a.name + ' - Visited'); });
+  Object.keys(byDay).filter(function (d) { return d >= p.f && d <= p.t; }).sort().forEach(function (d) {
+    var r = [bmFmtD_(d), bmDow_(d)]; byDay[d].forEach(function (m) { r.push(m[0], m[1], m[2]); }); dr.push(r);
+  });
+  if (dr.length > 1) { var t = ['TOTAL', '']; per.forEach(function (m) { t.push(m[0], m[1], m[2]); }); dr.push(t); }
+  row = bmTable_(sh, row + 1, 'Day by day - Created / Booked / Visited', head, dr, dr.length > 1);
+  sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
+  for (var c = 2; c <= 2 + 3 * n; c++) sh.setColumnWidth(c + 1, 95);
+}
+
 function onEdit(e) {
   try {
     var sh = e.range.getSheet(), name = sh.getName();
     if (name === T.AGT) { bmUpdateLists_(); return; }
+    if (name.trim().toLowerCase() === 'social media') {
+      if (e.range.getColumn() <= 2 && e.range.getLastColumn() >= 2 && e.range.getRow() <= 3 + SM_ROWS.length && e.range.getLastRow() >= 4) bmBuildSM_();
+      return;
+    }
     if (REPORTS.indexOf(name) < 0) return;
     var n = bmFilterRows_(name).length;
     if (e.range.getColumn() <= 2 && e.range.getLastColumn() >= 2 && e.range.getRow() <= 3 + n && e.range.getLastRow() >= 4) bmBuild_(name);
