@@ -18,7 +18,7 @@ on:
         required: false
 
 permissions:
-  actions: read
+  actions: write      # 9 Dec 2026: start the follow-up workflows (see the last step)
   contents: read
 
 jobs:
@@ -113,3 +113,15 @@ jobs:
             login_debug.html
           if-no-files-found: ignore
           retention-days: 14
+
+      # 9 Dec 2026: a run started by "Morning start" uses GitHub's own token, and GitHub then does NOT fire the
+      # "when this finishes" (workflow_run) followers. So start them here - only for those runs, never twice.
+      - name: Start follow-ups (MIS Upload Hub, lab board)
+        if: success() && env.TASK == 'export' && env.SKIP != 'yes' && github.actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in vetbuddy-to-hub.yml lab-followup-daily.yml; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/$f/dispatches" -f ref=main \
+              && echo "started $f" || echo "::warning::could not start $f"
+          done

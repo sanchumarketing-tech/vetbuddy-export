@@ -31,6 +31,10 @@ concurrency:
   group: corefactor-db
   cancel-in-progress: false
 
+permissions:
+  actions: write      # 9 Dec 2026: start "Corefactor call logs to MIS Upload Hub" (see the last step)
+  contents: read
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -82,3 +86,13 @@ jobs:
             exit $rc
           fi
           python corefactor_from_db.py --report ${{ matrix.report }} --if-present "$IN_IF" ${IN_DATE:+--date "$IN_DATE"}
+
+      # 9 Dec 2026: started by "Morning start" (GitHub's own token) -> GitHub does not fire the workflow_run
+      # follower, so start it here. Only for those runs and only for the normal daily run.
+      - name: Start follow-up (MIS Upload Hub)
+        if: success() && github.actor == 'github-actions[bot]' && inputs.date == '' && inputs.rebuild_gsheet != true && inputs.peek != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/corefactor-to-hub.yml/dispatches" -f ref=main \
+            && echo "started corefactor-to-hub" || echo "::warning::could not start corefactor-to-hub"
