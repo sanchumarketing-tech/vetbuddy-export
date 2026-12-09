@@ -19,7 +19,7 @@ on:
       run:
         description: "Which run"
         type: choice
-        options: ["yesterday -> Sheet1", "today (now) -> Next day"]
+        options: ["yesterday -> Sheet1", "today (now) -> Next day", "created files only"]
         default: "yesterday -> Sheet1"
       date:
         description: "Sheet1 only: one day to add, YYYY-MM-DD (empty = yesterday)"
@@ -85,6 +85,7 @@ jobs:
           IN_FROM: ${{ inputs.from }}
           IN_TO: ${{ inputs.to }}
           IN_FILE_ONLY: ${{ inputs.file_only }}
+          IN_RUN: ${{ inputs.run }}
         run: |
           args=""
           if [ "$IN_TODAY" = "true" ]; then
@@ -97,7 +98,11 @@ jobs:
           if [ -n "$IN_FROM" ]; then args="$args --from $IN_FROM"; fi
           if [ -n "$IN_TO" ]; then args="$args --to $IN_TO"; fi
           if [ "$IN_FILE_ONLY" = "true" ]; then args="$args --file-only"; fi
+          if [ "$IN_RUN" = "created files only" ]; then python vetbuddy_appointments_export.py ${args/--file-only/} --created; exit $?; fi
           python vetbuddy_appointments_export.py $args
+          # 9 Dec 2026: appointments CREATED on the day (any appointment day) -> VetBuddy_AppointmentsCreated_<day>.xlsx
+          # for the Backend MIS. A failure here does not fail the morning run.
+          python vetbuddy_appointments_export.py ${args/--file-only/} --created || echo "::warning::created-appointments file not made"
 
       # Day's file + log on GitHub for 14 days (also on failure, for diagnosis)
       # Call Desk: write this job's data into the database too (16 Nov 2026). It cannot fail the job.

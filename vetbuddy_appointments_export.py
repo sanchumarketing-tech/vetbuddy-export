@@ -582,6 +582,68 @@ def archive(path: Path) -> None:
     log.info("Archived %s in '%s'", path.name, folder)
 
 
+# ============================================================== appointments CREATED on a day (9 Dec 2026)
+CREATED_AHEAD = 200        # appointment days looked at after the created day (bookings far ahead)
+CREATED_BEHIND = 7         # ... and before it (back-dated entries)
+
+
+def created_day(v):
+    """Creation Time cell -> date (Excel serial / ('date', serial) / 'dd-mm-yyyy hh:mm' text)."""
+    v = plain(v)
+    if isinstance(v, (int, float)):
+        return (EPOCH + dt.timedelta(days=float(v))).date()
+    m = re.match(r"\s*(\d{1,2})[-/](\d{1,2})[-/](\d{4})", str(v or ""))
+    if m:
+        try:
+            return dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return None
+    m = re.match(r"\s*(\d{4})-(\d{2})-(\d{2})", str(v or ""))
+    return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def created_files(session, first: dt.date, last: dt.date) -> int:
+    """VetBuddy_AppointmentsCreated_<day>.xlsx = every appointment CREATED that day, whatever its appointment day
+    (one Appointment Status report over first-7 .. last+200 days, rows picked by Creation Time).
+    For the Backend MIS (appointments created per agent per day). Same archive folder as the day files."""
+    lo, hi = first - dt.timedelta(days=CREATED_BEHIND), last + dt.timedelta(days=CREATED_AHEAD)
+    form = {"pendingemr": "", "from": lo.strftime("%m/%d/%Y"), "tod": hi.strftime("%m/%d/%Y"),
+            "selclinic": "All", "lstapptype": "All", "apptypeother": "all", "cmdxls": "Create XLS"}
+    got = {}
+
+    def fetch():
+        s = session()
+        wait_until_free(s)
+        log.info("Requesting Appointment Status %s .. %s (for appointments created %s .. %s)", lo, hi, first, last)
+        r = s.post(REPORT_URL, data=form, timeout=900)
+        m = re.search(r'href="(doc/[^"]+\.xls)"', r.text, re.I)
+        if not m:
+            raise RuntimeError("Report page did not return an XLS link")
+        f = s.get(f"{vb.BASE}/sanchu/{m.group(1)}", timeout=600)
+        f.raise_for_status()
+        got["rows"] = parse_xls(f.content)
+
+    if not vb.retry("Created appointments report", fetch, 3, 60):
+        log.error("Appointments-created report FAILED")
+        return 1
+    by = {}
+    for v in got["rows"]:
+        d = created_day(v[1])
+        if d and first <= d <= last:
+            by.setdefault(d, []).append(v)
+    status, d = 0, first
+    while d <= last:
+        rows = by.get(d, [])
+        out = vb.OUTPUT_DIR / f"VetBuddy_AppointmentsCreated_{d}.xlsx"
+        write_day_xlsx(rows, out)
+        log.info("%s: %d appointments created (of %d in the report)", d, len(rows), len(got["rows"]))
+        if vb.SP_ENABLED and not vb.retry("Archive upload", lambda o=out: archive(o), 3, 30):
+            log.error("Archive upload FAILED for %s", out.name)
+            status = 1
+        d += dt.timedelta(days=1)
+    return status
+
+
 # ============================================================== main
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="VetBuddy Appointment Status -> SharePoint master")
@@ -593,6 +655,8 @@ def main(argv=None) -> int:
     p.add_argument("--file-only", action="store_true", help="only make/archive the file(s)")
     p.add_argument("--today", action="store_true",
                    help=f"1 PM run: TODAY's appointments as they stand now -> sheet '{APPT_TODAY_SHEET}'")
+    p.add_argument("--created", action="store_true",
+                   help="only make VetBuddy_AppointmentsCreated_<day>.xlsx (appointments created that day)")
     a = p.parse_args(argv)
 
     now = dt.datetime.now(IST)
@@ -614,6 +678,8 @@ def main(argv=None) -> int:
             raise ValueError("only past days can be added (the day must be over)")
         if (last - first).days > 62:
             raise ValueError("at most 2 months per run")
+        if a.created and a.today:
+            raise ValueError("--created is for past days")
     except ValueError as e:
         log.error("Bad date: %s", e)
         return 1
@@ -635,6 +701,9 @@ def main(argv=None) -> int:
             vb.login(s)
             sess["s"] = s
         return sess["s"]
+
+    if a.created:
+        return created_files(session, first, last)
 
     d = first
     while d <= last:
