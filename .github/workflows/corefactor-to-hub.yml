@@ -18,10 +18,18 @@ on:
       to:
         description: "Last day to send (YYYY-MM-DD). Empty = same as From"
         required: false
+      catchup:
+        description: "Catch-up (cron-job.org): send yesterday only if it was not sent yet"
+        type: boolean
+        default: false
 
 concurrency:
   group: corefactor-to-hub
   cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   send:
@@ -34,7 +42,21 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests pandas xlrd openpyxl lxml
+      # 9 Dec 2026: a daily send (no From/To) leaves a marker "cfhub-sent-<day>"; the catch-up skips a sent day
+      - name: Already sent?
+        id: chk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(TZ=Asia/Kolkata date -d yesterday +%F); echo "day=$day" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.catchup }}" = "true" ] && gh api "repos/${{ github.repository }}/actions/artifacts?name=cfhub-sent-$day" \
+               --jq '.total_count' | grep -qv '^0$'; then
+            echo "Calls of $day were already sent to the hub - nothing to do."; echo "skip=yes" >> "$GITHUB_OUTPUT"
+          fi
+          mkdir -p marker && echo "$day" > marker/sent.txt
+
       - name: Send the Corefactor call logs
+        if: steps.chk.outputs.skip != 'yes'
         env:
           SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
           SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
@@ -47,3 +69,11 @@ jobs:
           IN_FROM: ${{ inputs.from }}
           IN_TO: ${{ inputs.to }}
         run: python corefactor_to_hub.py ${IN_FROM:+--from "$IN_FROM"} ${IN_TO:+--to "$IN_TO"}
+
+      - name: Mark the day as sent
+        if: success() && steps.chk.outputs.skip != 'yes' && inputs.from == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfhub-sent-${{ steps.chk.outputs.day }}
+          path: marker/sent.txt
+          retention-days: 10

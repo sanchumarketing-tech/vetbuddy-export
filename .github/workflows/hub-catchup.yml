@@ -1,0 +1,24 @@
+name: MIS Upload Hub catch-up
+
+# 9 Dec 2026: started by cron-job.org (8:00 AM and 10:00 AM IST). Makes sure yesterday's VetBuddy export and
+# Corefactor call logs reached the MIS Upload Hub even if the normal "when the export finishes" start was missed.
+# Each of the two sends checks its own "already sent" marker first, so nothing is sent twice.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in vetbuddy-to-hub.yml corefactor-to-hub.yml; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/$f/dispatches" -f ref=main \
+              -f 'inputs[catchup]=true' && echo "started $f (catch-up)" || echo "::warning::could not start $f"
+          done

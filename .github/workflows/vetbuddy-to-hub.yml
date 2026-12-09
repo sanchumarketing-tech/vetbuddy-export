@@ -17,6 +17,10 @@ on:
         description: "Optional: the export run to send (number from its URL). Blank = the latest successful export."
         type: string
         required: false
+      catchup:
+        description: "Catch-up (cron-job.org): send only if that export was not sent yet"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -58,8 +62,14 @@ jobs:
           if [ -z "$id" ]; then echo "No successful export run found."; exit 1; fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "Export run: $id"
+          # 9 Dec 2026: every send leaves a marker "hub-sent-<export run>"; the catch-up skips a sent export
+          if [ "${{ inputs.catchup }}" = "true" ] && gh api "repos/${{ github.repository }}/actions/artifacts?name=hub-sent-$id" \
+               --jq '.total_count' | grep -qv '^0$'; then
+            echo "Export run $id was already sent to the hub - nothing to do."; echo "skip=yes" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Get the VetBuddy file from that run
+        if: steps.run.outputs.skip != 'yes'
         uses: actions/download-artifact@v4
         continue-on-error: true          # an archive run may have no file - then nothing is sent
         with:
@@ -69,6 +79,8 @@ jobs:
           path: artifacts
 
       - name: Send to the MIS Upload Hub
+        id: send
+        if: steps.run.outputs.skip != 'yes'
         env:
           HUB_URL: ${{ secrets.HUB_URL }}
           HUB_KEY: ${{ secrets.HUB_KEY }}
@@ -90,3 +102,13 @@ jobs:
             done
           done
           echo "Files sent: $sent"
+          echo "sent=$sent" >> "$GITHUB_OUTPUT"
+          mkdir -p marker && echo "${{ steps.run.outputs.id }}" > marker/sent.txt
+
+      - name: Mark this export as sent
+        if: success() && steps.send.outputs.sent != '' && steps.send.outputs.sent != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-sent-${{ steps.run.outputs.id }}
+          path: marker/sent.txt
+          retention-days: 10
