@@ -47,8 +47,13 @@ jobs:
           elif [ -n "${{ inputs.run_id }}" ]; then
             id="${{ inputs.run_id }}"
           else
-            id=$(gh run list --repo "${{ github.repository }}" --workflow "VetBuddy daily MTD export" \
-                 --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            # 9 Dec 2026: the latest successful run that made a VetBuddy EXPORT file (archive runs have none)
+            id=""
+            for r in $(gh run list --repo "${{ github.repository }}" --workflow "VetBuddy daily MTD export" \
+                         --status success --limit 15 --json databaseId --jq '.[].databaseId'); do
+              if gh api "repos/${{ github.repository }}/actions/runs/$r/artifacts" \
+                   --jq '.artifacts[].name' | grep -q '^vetbuddy-export-'; then id=$r; break; fi
+            done
           fi
           if [ -z "$id" ]; then echo "No successful export run found."; exit 1; fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
