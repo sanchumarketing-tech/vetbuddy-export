@@ -118,7 +118,7 @@ const NEEDS_DATE = ["Will visit", "Busy / call back"];
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, q: "", timers: [],
+const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, neverOnly: false, q: "", timers: [],
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "" };
 
@@ -270,6 +270,8 @@ function board() {
   const tot = units.reduce((a, u) => { for (const k of ["yesterday", "open", "green", "red", "back_yday", "back_7d", "notes_today"]) a[k] = (a[k] || 0) + (u[k] || 0); return a; }, { unit: "ALL" });
   let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r));
   if (S.newOnly) list = list.filter(r => r.last_report === yday);
+  // team leads (9 Dec 2026): tick "Never called" = only pets with no call before today
+  if (isLead() && S.neverOnly) list = list.filter(r => !r.calls_before);
   if (S.show === "red") list = list.filter(r => !r.today.length);
   if (S.show === "green") list = list.filter(r => r.today.length);
   if (S.show === "cb") list = list.filter(r => r.note && r.note.callback_date && r.note.callback_date <= b.today);
@@ -301,6 +303,7 @@ function board() {
         <button data-show="cb" class="${S.show === "cb" ? "on" : ""}">Call back due (${cbDue})</button>
       </div>
       <label><input type="checkbox" id="newonly" ${S.newOnly ? "checked" : ""}> Yesterday's reports only</label>
+      ${isLead() ? `<label title="Calls before today = 0"><input type="checkbox" id="neveronly" ${S.neverOnly ? "checked" : ""}> Never called (${rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && !r.calls_before).length})</label>` : ""}
       ${dateBar(b)}
       ${docBar(b)}
       <input type="search" id="q" placeholder="Search pet, client, phone, test" value="${esc(S.q)}">
@@ -368,6 +371,7 @@ function wireBoard() {
   $$(".unit").forEach(el => el.onclick = () => { S.unit = el.dataset.unit; render(); });
   $$("[data-show]").forEach(el => el.onclick = () => { S.show = el.dataset.show; render(); });
   $("#newonly").onchange = e => { S.newOnly = e.target.checked; render(); };
+  if ($("#neveronly")) $("#neveronly").onchange = e => { S.neverOnly = e.target.checked; render(); };
   const df = $("#docf");
   if (df) df.onchange = () => { S.doc = df.value; render(); };
   const dm = $("#dmode");
