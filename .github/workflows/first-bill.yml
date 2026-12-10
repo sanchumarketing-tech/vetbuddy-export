@@ -1,0 +1,26 @@
+name: First bill per unit (master)
+
+# On demand: first and last bill date of every unit in the VetBuddy master workbook(s). Read-only.
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests openpyxl xlrd pandas
+      - env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_MASTER_SITE_URL: ${{ vars.SP_MASTER_SITE_URL }}
+          SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
+          SP_MASTER_PATH: ${{ vars.SP_MASTER_PATH }}
+          OUTPUT_DIR: ${{ runner.temp }}/out
+        run: python -m tools.first_bill
