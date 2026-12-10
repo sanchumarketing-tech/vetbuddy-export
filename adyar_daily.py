@@ -68,14 +68,14 @@ def get(h, drive, item_id):
     return r.content
 
 
-def pick_mtd(h, drive, folders, prefix, day):
-    """The MTD file of day's month that reaches day (newest such)."""
+def pick_mtd(h, drive, folders, prefix, day, longest=False):
+    """The MTD file of day's month that reaches day (shortest such; longest=True: the one reaching furthest)."""
     best = None
     for f in folders:
         for it in children(h, drive, f):
             m = re.match(rf"{prefix}_MTD_(\d{{4}}-\d{{2}}-\d{{2}})_to_(\d{{4}}-\d{{2}}-\d{{2}})\.xlsx$", it["name"])
             if m and m.group(1)[:7] == day.strftime("%Y-%m") and m.group(2) >= day.isoformat():
-                if not best or m.group(2) < best[0]:
+                if not best or (m.group(2) > best[0] if longest else m.group(2) < best[0]):
                     best = (m.group(2), it)
     return best[1] if best else None
 
@@ -164,7 +164,13 @@ def prep(vbx, gfx):
 
     gs = pd.read_excel(io.BytesIO(gfx), sheet_name="Sales")
     gr = pd.read_excel(io.BytesIO(gfx), sheet_name="Returns")
-    gs["unit"], gr["unit"] = gs["Outlet Name"].map(unit_of), gr["Outlet Name"].map(unit_of)
+    def outlet(df):
+        col = next((c for c in df.columns if "outlet" in str(c).lower()), None)
+        return df[col].map(unit_of) if col else pd.Series([None] * len(df), index=df.index, dtype=object)
+    gs["unit"], gr["unit"] = outlet(gs), outlet(gr)
+    for df, want in ((gr, "Return Date"), (gr, "Sub Total"), (gs, "Bill Dt."), (gs, "Item Amt BeforeTax"), (gs, "Doctor Name")):
+        if want not in df.columns:
+            df[want] = None
     gs, gr = gs[gs["unit"].notna()].copy(), gr[gr["unit"].notna()].copy()
     gs["day"] = pd.to_datetime(gs["Bill Dt."], dayfirst=True, errors="coerce").dt.date
     gr["day"] = pd.to_datetime(gr["Return Date"], dayfirst=True, errors="coerce").dt.date
@@ -794,8 +800,8 @@ def main():
     lm_to = lm_to.replace(day=min(day.day, lm_to.day))
     Pl = None
     try:
-        lvb = pick_mtd(h, drive, FOLDERS_VB, "VetBuddy_GoodsServices", lm_to)
-        lgf = pick_mtd(h, drive, FOLDERS_GF, "Gofrugal_Pharmacy", lm_to)
+        lvb = pick_mtd(h, drive, FOLDERS_VB, "VetBuddy_GoodsServices", lm_to, longest=True)
+        lgf = pick_mtd(h, drive, FOLDERS_GF, "Gofrugal_Pharmacy", lm_to, longest=True)
         if lvb and lgf:
             Pl = prep(get(h, drive, lvb["id"]), get(h, drive, lgf["id"]))
             log.info("Last month files: %s, %s", lvb["name"], lgf["name"])
