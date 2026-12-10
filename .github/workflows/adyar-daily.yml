@@ -1,7 +1,10 @@
 name: Adyar daily picture to WhatsApp
 
-# 10 Dec 2026: yesterday's Adyar numbers as one picture, sent through Green API (adyar_daily.py).
-# Started by cron-job.org at 8:00 AM and 10:00 AM IST; the 10:00 run only sends if 8:00 did not.
+# 10 Dec 2026: yesterday's Adyar numbers as one picture (adyar_daily.py), saved to SharePoint
+# "Adyar Daily/Adyar_Daily_<day>.png". Started by cron-job.org at 7:15 and 9:15 AM IST.
+# The WhatsApp send is done by the Sales Report Apps Script (gsheet/live/AdyarWhatsApp.gs),
+# which reuses its Green API login and checks every 30 min from 7:30 AM. send=true here is only
+# a fallback that needs the secrets below.
 # Secrets: GREEN_API_URL, GREEN_ID_INSTANCE, GREEN_API_TOKEN (console.green-api.com),
 #          ADYAR_WA_CHAT (a WhatsApp number, a group name, or several separated by ;).
 on:
@@ -11,9 +14,9 @@ on:
         description: "Day (YYYY-MM-DD). Empty = yesterday"
         required: false
       send:
-        description: "Send to WhatsApp"
+        description: "Also send to WhatsApp from GitHub (normally the Sales Report script sends it)"
         type: boolean
-        default: true
+        default: false
       force:
         description: "Send even if that day was sent already"
         type: boolean
