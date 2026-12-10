@@ -32,6 +32,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -580,7 +581,51 @@ def _abv_table(lines):
     return by, (int(tot.count()), float(tot.sum()))
 
 
-def review(Pall, day):
+_MON = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
+
+
+def appt_date(t):
+    try:
+        return dt.date(int(t[7:11]), _MON[t[0:3].lower()], int(t[4:6]))
+    except (KeyError, ValueError, IndexError):
+        return None
+
+
+BOOK_CAT = [("Vaccine", r"(?i)vaccin"), ("Grooming", r"(?i)groom|bath|hygiene|non-clinical|wednesday offer|salon|spa"),
+            ("Clinical", r"(?i)out patient|clinical|cbc|skin|ear|eye|senior|consult|review|kidney|ultrasound|diagnost|in patient|night|emergency|cancer|parvo|surgery")]
+
+
+def conversions(Pall, appts, day):
+    """completed appointments booked for X -> also billed Y that day (pet matched by name, same unit and day)"""
+    if appts is None or not len(appts):
+        return None
+    v = Pall[0]
+    v = v[v["unit"].str.contains(UNIT, case=False, na=False) & ~v["vow"]]
+    t = v["Services and Goods"].fillna("").str.lower()
+    v = v.assign(pn=v["Patient"].fillna("").astype(str).str.strip().str.lower(),
+                 cat=np.where(v["k"] == "vacc", "Vaccine", np.where(v["k"] == "groom", "Grooming",
+                     np.where((v["k"] == "clin") & ~t.str.contains("registration|consent|declaration form|prescription rx"), "Clinical", ""))))
+    billed = v[v["cat"] != ""].groupby(["day", "pn"])["cat"].agg(set)
+    a = appts.copy()
+    a = a[a["Clinic"].astype(str).str.contains(UNIT, case=False) & a["Status"].astype(str).str.contains("(?i)complet|check ?out")]
+    a["pn"] = a["Patient"].astype(str).str.replace(r"\s*\(\d+\).*$", "", regex=True).str.strip().str.lower()
+    a["day"] = a["Appointment Time"].map(lambda x: appt_date(str(x)))
+    a["book"] = None
+    for lab, rx in BOOK_CAT[::-1]:
+        a.loc[a["Appointment Type"].astype(str).str.contains(rx), "book"] = lab
+    a = a[a["book"].notna() & a["day"].notna()]
+    out = {}
+    for lab in ("Clinical", "Grooming", "Vaccine"):
+        row = {}
+        for per, x in (("d", a[a["day"] == day]), ("m", a[(a["day"] >= day.replace(day=1)) & (a["day"] <= day)])):
+            x = x[x["book"] == lab]
+            got = [billed.get((d_, p_), set()) for d_, p_ in zip(x["day"], x["pn"])]
+            row[per] = {"n": len(x), **{y: sum(y in g for g in got) for y in ("Clinical", "Grooming", "Vaccine") if y != lab}}
+        out[lab] = row
+    return out
+
+
+def review(Pall, day, appts=None):
     v, gs, gr = Pall
     um = lambda df: df["unit"].str.contains(UNIT, case=False, na=False)
     v, gs, gr = v[um(v) & ~v["vow"]], gs[um(gs)], gr[um(gr)]
@@ -646,7 +691,11 @@ def review(Pall, day):
     gd, gtd = groom(gl[gl["day"] == day]); gm, gtm = groom(gl[(gl["day"] >= first) & (gl["day"] <= day)])
     gnames = sorted(gm.index, key=lambda n: -gm.loc[n, "n"])
     grows = [[_gname(re.sub(r"^A\d+-", "", str(n))), int(gd["n"].get(n, 0)), int(gd["c"].get(n, 0)), int(gm.loc[n, "n"]), int(gm.loc[n, "c"])] for n in gnames]
-    return dict(cols=cols, mtd=mtd,
+    try:
+        conv = conversions(Pall, appts, day)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Cross-conversion not worked out: %s", str(e)[:150]); conv = None
+    return dict(conv=conv, cols=cols, mtd=mtd,
                 clin=rows(cd, cm, [n for n in docs if n in cm.index or n in cd.index]), clin_tot=(ctot_d, ctot_m),
                 vacc=rows(vd, vm, [n for n in docs if n in vm.index or n in vd.index]), vacc_tot=(vtot_d, vtot_m),
                 groom=grows, groom_tot=(gtd, gtm))
@@ -741,7 +790,10 @@ def build_pages(o, rv, day):
                 + '</div><div class="legs">' + "".join(f'<div class="leg"><i style="background:{c}"></i><b>{v_}</b>&nbsp;{k}</div>' for k, v_, c in segs if v_ or k != "Others") + '</div></div>')
     else:
         appt = '<div class="card grow"><h3>Appointments</h3><div class="small muted">File for this day not in yet.</div></div>'
-    p1 = _page2(top.replace("{title}", "Sale Review").replace("{extra}", hero) + comp + mtd + f'<div class="grid">{pets}{appt}</div>'
+    cs1, cp1 = d.get("cat_sales", {}), d.get("cat_pets") or {}
+    svc1 = "".join(f'<td>{lab}<br><b>{cp1.get(k, 0)}</b> pets · {inr(cs1.get(k, 0))}</td>' for lab, k in (("Clinical", "clin"), ("Vaccination", "vacc"), ("Grooming", "groom"), ("Boarding", "board")))
+    services1 = f'<div class="card" style="padding:6px 12px"><h3 style="margin-bottom:2px">Services yesterday</h3><table class="tb" style="font-size:10.5px"><tr>{svc1}</tr></table></div>'
+    p1 = _page2(top.replace("{title}", "Sale Review").replace("{extra}", hero) + comp + mtd + f'<div class="grid">{pets}{appt}</div>' + services1
                 + '<div class="small muted" style="text-align:center;margin-top:-3px">Vet on Wheels left out · Pet walk-ins = unique pets per day · ADS = MTD revenue ÷ days</div>')
 
     # ---- page 2: scorecard
@@ -779,10 +831,26 @@ def build_pages(o, rv, day):
     dvb, dgf = sum(r_[3] for r_ in docs), sum(r_[4] for r_ in docs)
     overall = (f'<div class="card ocard"><h3>Doctors – overall ABV <span><i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:{C["vb"]}"></i> VetBuddy &nbsp;'
                f'<i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:{C["gf"]}"></i> <b style="color:#c2410c">Gofrugal {inr(dgf)}</b></span></h3>{drows}</div>')
+    cv = rv.get("conv")
+    if cv:
+        pc_ = lambda k_, n_: f'<b>{k_}</b> <span class="muted">{100 * k_ / n_:.0f}%</span>' if n_ else "–"
+        hdr = ('<tr><th>Booked for</th><th>Done<br>yday</th><th>→ Clinical</th><th>→ Vaccine</th><th>→ Grooming</th>'
+               '<th>Done<br>MTD</th><th>→ Clinical</th><th>→ Vaccine</th><th>→ Grooming</th></tr>')
+        body = ""
+        for lab in ("Clinical", "Grooming", "Vaccine"):
+            dd, mm = cv[lab]["d"], cv[lab]["m"]
+            if not dd["n"] and not mm["n"]:
+                continue
+            cell = lambda x_, y_: "·" if y_ == lab else pc_(x_.get(y_, 0), x_["n"])
+            body += (f'<tr><td><b>{lab}</b></td><td class=hl>{dd["n"]}</td>' + "".join(f'<td class=hl>{cell(dd, y_)}</td>' for y_ in ("Clinical", "Vaccine", "Grooming"))
+                     + f'<td>{mm["n"]}</td>' + "".join(f'<td>{cell(mm, y_)}</td>' for y_ in ("Clinical", "Vaccine", "Grooming")) + '</tr>')
+        conv_card = f'<div class="card"><h3>Appointment cross-conversion <span>completed bookings that also took another service</span></h3><table class="tb" style="font-size:10.5px">{hdr}{body}</table></div>'
+    else:
+        conv_card = ""
     top2 = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div><div class="row sb">'
             f'<div class="title">Daily Review Scorecard</div><div class="date" style="text-align:right">{day.strftime("%a, %d %b %Y")}<br>MTD {m["first"].strftime("%d")}–{day.strftime("%d %b")}</div></div></div>')
     p2 = _page2(top2
-                + kpis + overall + clin + vacc + groom + services
+                + overall + clin + vacc + groom + conv_card
                 , "p2")
     return [p1, p2]
 
@@ -1083,7 +1151,14 @@ def main():
     rv = None
     try:
         Pall = tuple(pd.concat([x, y], ignore_index=True) for x, y in zip(P, Pl)) if Pl is not None else P
-        rv = review(Pall, day)
+        appts = []
+        names = {it["name"]: it for it in children(h, drive, AP_FOLDER)}
+        for k_ in range(day.day):
+            dd_ = day.replace(day=1) + dt.timedelta(days=k_)
+            it_ = names.get(f"VetBuddy_AppointmentStatus_{dd_}.xlsx")
+            if it_:
+                appts.append(pd.read_excel(io.BytesIO(get(h, drive, it_["id"]))))
+        rv = review(Pall, day, pd.concat(appts, ignore_index=True) if appts else None)
     except Exception as e:  # noqa: BLE001
         log.warning("Review numbers not worked out: %s", str(e)[:200])
     pngs = draw(o, day, png, rv)
