@@ -375,189 +375,191 @@ def _gname(n):
     return " ".join(t.split()[:2])[:18]
 
 
-def build_html(o, day):
+CSS = """
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:800px;height:600px;overflow:hidden}
+body{background:#eef2f1;font-family:Inter,'Noto Sans','Segoe UI',Roboto,sans-serif;color:#111827;padding:14px;display:flex;flex-direction:column;gap:10px}
+.top{background:linear-gradient(120deg,#0f766e 0%,#115e59 55%,#134e4a 100%);border-radius:16px;padding:12px 18px;color:#fff;display:flex;justify-content:space-between;align-items:center;position:relative;overflow:hidden}
+.top:after{content:"";position:absolute;right:120px;top:-60px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.06)}
+.brand{font-size:10.5px;letter-spacing:2px;font-weight:600;opacity:.8}
+.title{font-size:20px;font-weight:800;line-height:1.2}
+.date{font-size:13px;font-weight:600;text-align:right}
+.pg{font-size:10.5px;opacity:.75;text-align:right;margin-top:2px}
+.kpis{display:flex;gap:10px}
+.kpi{flex:1;background:#fff;border-radius:14px;padding:11px 14px;box-shadow:0 1px 2px rgba(0,0,0,.04);position:relative;overflow:hidden}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.kpi .l{font-size:11px;color:#6b7280;font-weight:500}
+.kpi .v{font-size:25px;font-weight:800;margin-top:1px;letter-spacing:-.3px}
+.kpi .s{font-size:10.5px;color:#6b7280;margin-top:1px}
+.grid{flex:1;display:flex;gap:10px;min-height:0}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0}
+.card{background:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.04);min-height:0}
+.grow{flex:1}
+h3{font-size:12.5px;font-weight:700;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:baseline}
+h3 span{font-size:10.5px;color:#6b7280;font-weight:500}
+.row{display:flex;align-items:center;gap:8px}.sb{justify-content:space-between}
+.muted{color:#6b7280}.small{font-size:10.5px}
+.split{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden;margin:4px 0 7px}.split.tall{height:18px;border-radius:7px}
+.legs{display:flex;flex-wrap:wrap;gap:4px 14px}
+.leg{font-size:11.5px;display:flex;align-items:center;white-space:nowrap}.leg i{width:9px;height:9px;border-radius:3px;margin-right:5px;display:inline-block}
+.pill{font-size:10.5px;font-weight:600;background:#f1f5f9;color:#334155;border-radius:20px;padding:3px 9px;white-space:nowrap}
+.hrow{display:flex;align-items:center;gap:8px;margin:7px 0}
+.hl{width:74px;font-size:11.5px;color:#374151;white-space:nowrap;overflow:hidden}
+.track{flex:1;height:10px;background:#f1f5f9;border-radius:5px;overflow:hidden;display:flex}
+.fill{height:100%;border-radius:4px}
+.hv{min-width:62px;text-align:right;font-size:12px;white-space:nowrap}
+.doc{display:flex;flex-direction:column;justify-content:center;border-top:1px solid #f1f5f9;padding:5px 0}
+.doc:first-child{border-top:none}
+.dn{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
+.ax{font-size:10px;fill:#9ca3af;font-family:Inter,sans-serif}.lab{font-size:11px;font-weight:700;fill:#0f766e;font-family:Inter,sans-serif}
+.foot{font-size:9px;color:#6b7280;margin:-4px 4px 0}
+.big{font-size:30px;font-weight:800;line-height:1}
+"""
+
+
+def _page(body):
+    return ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+            '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">'
+            f'<style>{CSS}</style></head><body>{body}</body></html>')
+
+
+def _top(day, n, what):
+    return (f'<div class="top"><div><div class="brand">SANCHU PET HOSPITAL · ADYAR</div><div class="title">Daily Report</div></div>'
+            f'<div><div class="date">{day.strftime("%A, %d %b %Y")}</div><div class="pg">{n}/2 · {what}</div></div></div>')
+
+
+def build_pages(o, day):
     d, m, a = o["day"], o["mtd"], o.get("appts")
-    C = dict(teal="#0f766e", teal2="#14b8a6", vb="#257de0", gf="#f47230", new="#00b894", old="#257de0",
-             ok="#16a34a", warn="#f59e0b", bad="#ef4444", gray="#9ca3af")
+    C = dict(vb="#257de0", gf="#f47230", new="#00b894", old="#257de0", ok="#16a34a", warn="#f59e0b",
+             bad="#ef4444", gray="#9ca3af", teal="#0f766e", teal2="#14b8a6", vio="#8b5cf6")
     mon = day.strftime("%b")
 
-    # --- month bars (daily sales)
-    ser = o.get("series") or []
-    mx = max([t for _, _, t in ser] + [1])
-    bars = []
-    n = max(len(ser), 1)
-    W, H = 372, 92
-    bw = min(26, (W - 2 * (n - 1)) / n)
-    step = bw + 2 if n > 1 else bw
-    x0 = (W - (step * n - 2)) / 2
-    for i, (dd, wk, t) in enumerate(ser):
-        h = max(3, (H - 18) * t / mx)
-        x = x0 + i * step
-        y = H - 14 - h
-        last = dd == day
-        col = C["teal"] if last else "#99d5cf"
-        bars.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{h:.1f}" rx="3" fill="{col}"/>')
-        if last or n <= 10 or i % 5 == 0:
-            bars.append(f'<text x="{x + bw / 2:.1f}" y="{H - 2}" text-anchor="middle" class="ax">{dd.day}</text>')
-        if last:
-            bars.append(f'<text x="{min(max(x + bw / 2, 22), W - 22):.1f}" y="{y - 4:.1f}" text-anchor="middle" class="lab">{_short(t)}</text>')
-    month_svg = f'<svg width="{W}" height="{H}" viewBox="0 0 {W} {H}">{"".join(bars)}</svg>'
+    # ---------- page 1: overview
+    abv_up = d["abv"] >= m["abv"]
+    kpis = "".join(
+        f'<div class="kpi" style="--c:{c}"><div class="l">{l}</div><div class="v">{v}</div><div class="s">{s}</div></div>'
+        for l, v, s, c in [("Total sales", inr(d["total"]), f"MTD {inr(m['total'])}", C["teal"]),
+                           ("Walk-ins", d["walkins"], f"MTD {m['walkins']}", C["vb"]),
+                           ("Pets seen", d["pets"], f"MTD {m['pets']}", C["new"]),
+                           ("Avg bill", inr(d["abv"]), f"MTD {inr(m['abv'])} {'▲' if abv_up else '▼'}", C["gf"])])
 
-    # --- sales split bar
+    ser = o.get("series") or []
+    W, H = 410, 292
+    mx = max([t for _, _, t in ser] + [1])
+    n = max(len(ser), 1)
+    bw = min(34, (W - 3 * (n - 1)) / n)
+    step = bw + 3
+    x0 = (W - (step * n - 3)) / 2
+    avg = sum(t for _, _, t in ser) / n if ser else 0
+    g = []
+    if ser:
+        ya = H - 16 - (H - 34) * avg / mx
+        g.append(f'<line x1="0" x2="{W}" y1="{ya:.1f}" y2="{ya:.1f}" stroke="#9ca3af" stroke-dasharray="3 3" stroke-width="1"/>'
+                 f'<text x="{W}" y="{ya - 4:.1f}" text-anchor="end" class="ax">avg {_short(avg)}</text>')
+    for i, (dd, wk, t) in enumerate(ser):
+        h = max(3, (H - 34) * max(t, 0) / mx)
+        x = x0 + i * step
+        y = H - 16 - h
+        last = dd == day
+        g.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{h:.1f}" rx="4" fill="{C["teal"] if last else "#a7ddd7"}"/>')
+        if last or n <= 16 or i % 3 == 0:
+            g.append(f'<text x="{x + bw / 2:.1f}" y="{H - 3}" text-anchor="middle" class="ax">{dd.day}</text>')
+        if last:
+            g.append(f'<text x="{min(max(x + bw / 2, 24), W - 24):.1f}" y="{y - 5:.1f}" text-anchor="middle" class="lab">{_short(t)}</text>')
+    chart = f'<svg width="{W}" height="{H}" viewBox="0 0 {W} {H}">{"".join(g)}</svg>'
+
     vb, gf = max(d["vetbuddy"], 0), max(d["gofrugal"], 0)
     tot = (vb + gf) or 1
-    split = (f'<div class="split"><div style="width:{100 * vb / tot:.1f}%;background:{C["vb"]}"></div>'
-             f'<div style="width:{100 * gf / tot:.1f}%;background:{C["gf"]}"></div></div>')
+    sales = (f'<div class="card grow"><h3>Sales yesterday <span>{d["invoices"]} invoices</span></h3>'
+             f'<div class="split"><div style="width:{100 * vb / tot:.1f}%;background:{C["vb"]}"></div>'
+             f'<div style="width:{100 * gf / tot:.1f}%;background:{C["gf"]}"></div></div>'
+             f'<div class="legs"><div class="leg"><i style="background:{C["vb"]}"></i>VetBuddy&nbsp;<b>{inr(d["vetbuddy"])}</b></div>'
+             f'<div class="leg"><i style="background:{C["gf"]}"></i>Gofrugal&nbsp;<b>{inr(d["gofrugal"])}</b></div></div>'
+             f'<div class="small muted" style="margin-top:12px">Daily sales, 1–{day.day} {mon}</div>{chart}</div>')
 
-    # --- pets donut
     npets, opets = d.get("new_pets"), d.get("old_pets")
     if npets is None:
-        pet_donut = _donut([(d["pets"], C["gray"])])
-        pet_leg = '<div class="muted small">New / returning not available today</div>'
+        ring, leg = _donut([(d["pets"], C["gray"])], 104, 15), '<div class="small muted">New / returning not available</div>'
     else:
-        pet_donut = _donut([(npets, C["new"]), (opets, C["old"])])
-        pet_leg = (f'<div class="leg"><i style="background:{C["new"]}"></i><b>{npets}</b>&nbsp;new pets</div>'
-                   f'<div class="leg"><i style="background:{C["old"]}"></i><b>{opets}</b>&nbsp;returning</div>')
+        ring = _donut([(npets, C["new"]), (opets, C["old"])], 104, 15)
+        leg = (f'<div class="leg" style="font-size:13px"><i style="background:{C["new"]}"></i><b>{npets}</b>&nbsp;new</div>'
+               f'<div class="leg" style="font-size:13px"><i style="background:{C["old"]}"></i><b>{opets}</b>&nbsp;returning</div>'
+               f'<div class="small muted">new = first bill ever</div>')
+    pets = (f'<div class="card"><h3>Pets <span>new vs returning</span></h3><div class="row" style="gap:14px">'
+            f'<div style="position:relative;width:104px;height:104px">{ring}<div style="position:absolute;inset:0;display:flex;'
+            f'flex-direction:column;align-items:center;justify-content:center"><div class="big">{d["pets"]}</div>'
+            f'<div class="small muted">pets</div></div></div><div style="display:flex;flex-direction:column;gap:6px">{leg}</div></div></div>')
 
-    # --- services bars
     svc = [("Clinical", d["clinical"], m["clinical"]), ("Vaccination", d["vaccine"], m["vaccine"]),
            ("Grooming", d["grooming"], m["grooming"]), ("Boarding", d["boarding"], m["boarding"])]
     smx = max([v for _, v, _ in svc] + [1])
-    svc_html = "".join(
-        f'<div class="hrow"><div class="hl">{k}</div><div class="track"><div class="fill" '
-        f'style="width:{max(2, 100 * v / smx):.1f}%;background:{C["teal2"]}"></div></div>'
-        f'<div class="hv"><b>{v}</b><span class="muted"> · {mm}</span></div></div>' for k, v, mm in svc)
+    services = ('<div class="card grow"><h3>Services <span>yesterday · MTD</span></h3>' + "".join(
+        f'<div class="hrow" style="margin:15px 0"><div class="hl">{k}</div><div class="track"><div class="fill" style="width:{max(2, 100 * v / smx):.1f}%;'
+        f'background:{C["teal2"]}"></div></div><div class="hv"><b>{v}</b><span class="muted"> · {mm}</span></div></div>'
+        for k, v, mm in svc) + "</div>")
 
-    # --- appointments
+    p1 = _page(_top(day, 1, "Overview") + f'<div class="kpis">{kpis}</div>'
+               f'<div class="grid"><div class="col" style="width:59%">{sales}</div>'
+               f'<div class="col" style="flex:1">{pets}{services}</div></div>'
+               f'<div class="foot">MTD = 1–{day.day} {mon}. Vet on Wheels left out. Walk-ins = customers billed. '
+               f'Avg bill = (VetBuddy + Gofrugal) ÷ invoices.</div>')
+
+    # ---------- page 2: appointments & team
     if a and a["total"]:
         segs = [("Completed", a["completed"], C["ok"]), ("No show", a["noshow"], C["warn"]),
                 ("Cancelled", a["cancelled"], C["bad"]), ("Others", a["others"], C["gray"])]
-        ap_bar = '<div class="split tall">' + "".join(
-            f'<div style="width:{100 * v / a["total"]:.1f}%;background:{c}"></div>' for _, v, c in segs if v) + "</div>"
-        ap_leg = "".join(f'<div class="leg"><i style="background:{c}"></i><b>{v}</b>&nbsp;{k}'
-                         f'<span class="muted">&nbsp;{round(100 * v / a["total"])}%</span></div>'
-                         for k, v, c in segs if v or k != "Others")
-        ap_html = (f'<div class="row sb"><div><span class="big2">{a["total"]}</span> <span class="muted">appointments</span></div>'
-                   f'<div class="pill" style="background:#dcfce7;color:#166534">{round(100 * a["completed"] / a["total"])}% completed</div></div>'
-                   f'{ap_bar}<div class="legs">{ap_leg}</div>')
+        appt = (f'<div class="card"><h3>Appointments <span class="pill" style="background:#dcfce7;color:#166534">'
+                f'{round(100 * a["completed"] / a["total"])}% completed</span></h3>'
+                f'<div class="row" style="gap:14px"><div style="min-width:92px"><div class="big">{a["total"]}</div>'
+                f'<div class="small muted">appointments</div></div><div style="flex:1">'
+                f'<div class="split tall">' + "".join(f'<div style="width:{100 * v / a["total"]:.1f}%;background:{c}"></div>'
+                                                    for _, v, c in segs if v) + '</div><div class="legs">' +
+                "".join(f'<div class="leg"><i style="background:{c}"></i><b>{v}</b>&nbsp;{k}<span class="muted">&nbsp;'
+                        f'{round(100 * v / a["total"])}%</span></div>' for k, v, c in segs if v or k != "Others") +
+                '</div></div></div></div>')
     else:
-        ap_html = '<div class="muted">Appointment Status file for this day is not in SharePoint yet.</div>'
+        appt = '<div class="card"><h3>Appointments</h3><div class="muted">Appointment file for this day is not in SharePoint yet.</div></div>'
 
-    # --- doctors
-    docs = o["doctors"]
+    docs = o["doctors"][:7]
+    compact = len(docs) > 4
     dmx = max([r[3] + max(r[4], 0) for r in docs] + [1])
-    doc_html = "".join(
-        f'<div class="doc"><div class="row sb"><div class="dn">{_esc(r[0][:30])}</div>'
+    plural = lambda k, w: f'{k} {w}{"" if k == 1 else "s"}'
+    drows = "".join(
+        f'<div class="doc" style="flex:1"><div class="row sb"><div class="dn">{_esc(r[0])}</div>'
         f'<div class="pill">Avg bill {inr(r[5])}</div></div>'
-        f'<div class="row"><div class="track t2"><div class="fill" style="width:{100 * r[3] / dmx:.1f}%;background:{C["vb"]}"></div>'
-        f'<div class="fill" style="width:{100 * max(r[4], 0) / dmx:.1f}%;background:{C["gf"]};margin-left:2px"></div></div>'
-        f'<div class="hv"><b>{inr(r[3] + r[4])}</b></div></div>'
-        f'<div class="muted small">{r[1]} invoice{"s" if r[1] != 1 else ""} · {r[2]} pet{"s" if r[2] != 1 else ""} · VetBuddy {inr(r[3])} · Gofrugal {inr(r[4])}</div></div>'
-        for r in docs) or '<div class="muted">No doctor bills yesterday</div>'
+        f'<div class="row" style="margin-top:4px"><div class="track" style="height:11px"><div class="fill" style="width:{100 * r[3] / dmx:.1f}%;'
+        f'background:{C["vb"]}"></div><div class="fill" style="width:{100 * max(r[4], 0) / dmx:.1f}%;background:{C["gf"]};margin-left:2px">'
+        f'</div></div><div class="hv" style="min-width:72px"><b>{inr(r[3] + r[4])}</b></div></div>'
+        + ("" if compact else f'<div class="small muted" style="margin-top:2px">{plural(r[1], "invoice")} · {plural(r[2], "pet")} · '
+                              f'VetBuddy {inr(r[3])} · Gofrugal {inr(r[4])}</div>')
+        + "</div>" for r in docs) or '<div class="muted">No doctor bills yesterday</div>'
+    doctors = (f'<div class="card grow" style="display:flex;flex-direction:column"><h3>Doctors <span>'
+               f'<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:{C["vb"]}"></i> VetBuddy&nbsp; '
+               f'<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:{C["gf"]}"></i> Gofrugal</span></h3>'
+               f'<div style="flex:1;display:flex;flex-direction:column">{drows}</div></div>')
 
-    # --- groomers
-    gro = o["groomers"]
+    gro = o["groomers"][:6]
     gmx = max([r[1] for r in gro] + [1])
-    gro_html = "".join(
-        f'<div class="hrow"><div class="hl gl">{_esc(_gname(r[0]))}</div>'
-        f'<div class="track"><div class="fill" style="width:{max(2, 100 * r[1] / gmx):.1f}%;background:#a78bfa"></div></div>'
-        f'<div class="hv"><b>{r[1]}</b><span class="muted"> · {inr(r[2])}</span></div></div>' for r in gro) \
-        or '<div class="muted">No grooming yesterday</div>'
+    gtot = sum(r[2] for r in gro)
+    grooms = (f'<div class="card grow"><h3>Groomers <span>pets · sales</span></h3>'
+              f'<div class="row" style="margin-bottom:8px"><div class="big" style="font-size:24px">{sum(r[1] for r in gro)}</div>'
+              f'<div class="small muted">groomed<br>{inr(gtot)}</div></div>' + "".join(
+                  f'<div style="margin:16px 0"><div class="row sb"><div style="font-size:12px;font-weight:600">{_esc(_gname(r[0]))}</div>'
+                  f'<div class="small"><b>{r[1]}</b><span class="muted"> · {inr(r[2])}</span></div></div>'
+                  f'<div class="track" style="margin-top:4px"><div class="fill" style="width:{max(2, 100 * r[1] / gmx):.1f}%;'
+                  f'background:{C["vio"]}"></div></div></div>' for r in gro)
+              + ("" if gro else '<div class="muted">No grooming yesterday</div>') + "</div>")
 
-    abv_delta = d["abv"] - m["abv"]
-    return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{width:420px;background:#eef2f1;font-family:Inter,'Noto Sans','Segoe UI',Roboto,sans-serif;color:#111827;padding:14px}}
-.hero{{background:linear-gradient(135deg,#0f766e 0%,#115e59 60%,#134e4a 100%);border-radius:18px;padding:18px 18px 16px;color:#fff;position:relative;overflow:hidden}}
-.hero:after{{content:"";position:absolute;right:-40px;top:-40px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.07)}}
-.brand{{font-size:11px;letter-spacing:2px;font-weight:600;opacity:.8}}
-.title{{font-size:21px;font-weight:800;margin-top:2px}}
-.date{{font-size:12.5px;opacity:.85;margin-top:2px}}
-.hgrid{{display:flex;gap:10px;margin-top:14px}}
-.hk{{flex:1;background:rgba(255,255,255,.12);border-radius:12px;padding:9px 10px}}
-.hk .l{{font-size:10.5px;opacity:.8}} .hk .v{{font-size:19px;font-weight:800;margin-top:1px}} .hk .s{{font-size:10px;opacity:.75;margin-top:1px}}
-.card{{background:#fff;border-radius:16px;padding:14px 14px 13px;margin-top:10px;box-shadow:0 1px 2px rgba(0,0,0,.04)}}
-h3{{font-size:13px;font-weight:700;color:#0f766e;margin-bottom:9px;display:flex;justify-content:space-between;align-items:baseline}}
-h3 span{{font-size:10.5px;color:#6b7280;font-weight:500}}
-.row{{display:flex;align-items:center;gap:8px}} .sb{{justify-content:space-between}}
-.muted{{color:#6b7280}} .small{{font-size:10.5px}}
-.big{{font-size:26px;font-weight:800}} .big2{{font-size:20px;font-weight:800}}
-.split{{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden;margin:8px 0 7px}} .split.tall{{height:16px}}
-.legs{{display:flex;flex-wrap:wrap;gap:4px 12px}}
-.leg{{font-size:11.5px;display:flex;align-items:center}} .leg i{{width:9px;height:9px;border-radius:3px;margin-right:5px;display:inline-block}}
-.pill{{font-size:10.5px;font-weight:600;background:#f1f5f9;color:#334155;border-radius:20px;padding:3px 8px;white-space:nowrap}}
-.hrow{{display:flex;align-items:center;gap:8px;margin:6px 0}}
-.hl{{width:78px;font-size:11.5px;color:#374151}} .gl{{width:92px}}
-.track{{flex:1;height:10px;background:#f1f5f9;border-radius:5px;overflow:hidden;display:flex}}
-.track.t2{{height:12px;border-radius:6px}}
-.fill{{height:100%;border-radius:4px}}
-.hv{{min-width:84px;text-align:right;font-size:12px;white-space:nowrap}}
-.doc{{padding:8px 0;border-top:1px solid #f1f5f9}} .doc:first-of-type{{border-top:none;padding-top:0}}
-.dn{{font-size:12.5px;font-weight:600}}
-.two{{display:flex;gap:10px}} .two .card{{flex:1;margin-top:0}}
-.ax{{font-size:9px;fill:#9ca3af;font-family:Inter,sans-serif}} .lab{{font-size:10px;font-weight:700;fill:#0f766e;font-family:Inter,sans-serif}}
-.foot{{font-size:9px;color:#6b7280;margin:9px 4px 0;line-height:1.35}}
-</style></head><body>
-<div class="hero">
-  <div class="brand">SANCHU PET HOSPITAL · ADYAR</div>
-  <div class="title">Daily Report</div>
-  <div class="date">{day.strftime('%A, %d %B %Y')}</div>
-  <div class="hgrid">
-    <div class="hk"><div class="l">Total sales</div><div class="v">{inr(d['total'])}</div><div class="s">MTD {inr(m['total'])}</div></div>
-    <div class="hk"><div class="l">Walk-ins</div><div class="v">{d['walkins']}</div><div class="s">MTD {m['walkins']}</div></div>
-    <div class="hk"><div class="l">Avg bill</div><div class="v">{inr(d['abv'])}</div><div class="s">MTD {inr(m['abv'])} {'▲' if abv_delta >= 0 else '▼'}</div></div>
-  </div>
-</div>
-
-<div class="card">
-  <h3>Sales split <span>{d['invoices']} invoices</span></h3>
-  {split}
-  <div class="legs"><div class="leg"><i style="background:{C['vb']}"></i>VetBuddy&nbsp;<b>{inr(d['vetbuddy'])}</b></div>
-  <div class="leg"><i style="background:{C['gf']}"></i>Gofrugal&nbsp;<b>{inr(d['gofrugal'])}</b></div></div>
-  <div style="margin-top:12px" class="small muted">Daily sales, 1–{day.day} {mon}</div>
-  {month_svg}
-</div>
-
-<div class="card">
-  <h3>Pets <span>{d['pets']} pets · {d['walkins']} customers</span></h3>
-  <div class="row" style="gap:16px">
-    <div style="position:relative;width:118px;height:118px">{pet_donut}
-      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
-        <div class="big">{d['pets']}</div><div class="small muted">pets seen</div></div></div>
-    <div style="display:flex;flex-direction:column;gap:8px">{pet_leg}
-      <div class="small muted">New = first bill ever at Sanchu</div></div>
-  </div>
-</div>
-
-<div class="card">
-  <h3>Services <span>yesterday · MTD</span></h3>
-  {svc_html}
-</div>
-
-<div class="card">
-  <h3>Appointments</h3>
-  {ap_html}
-</div>
-
-<div class="card">
-  <h3>Doctors <span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:{C['vb']}"></i> VetBuddy &nbsp;<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:{C['gf']}"></i> Gofrugal</span></h3>
-  {doc_html}
-</div>
-
-<div class="card">
-  <h3>Groomers <span>customers · sales</span></h3>
-  {gro_html}
-</div>
-<div class="foot">MTD = 1–{day.day} {mon}. Vet on Wheels left out. Walk-ins = customers billed. Avg bill = (VetBuddy + Gofrugal) ÷ invoices.</div>
-</body></html>"""
+    p2 = _page(_top(day, 2, "Appointments & team") + appt +
+               f'<div class="grid"><div class="col" style="width:62%">{doctors}</div><div class="col" style="flex:1">{grooms}</div></div>')
+    return [p1, p2]
 
 
 def draw(o, day, path):
-    html = build_html(o, day)
-    hp = Path(path).with_suffix(".html")
-    hp.write_text(html, encoding="utf-8")
+    """writes <path> (overview) and <path>_2 (team); returns the list of files"""
+    path = Path(path)
+    outs = [path, path.with_name(path.stem + "_2" + path.suffix)]
+    pages = build_pages(o, day)
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
@@ -565,15 +567,17 @@ def draw(o, day, path):
                 b = p.chromium.launch(channel="chrome")
             except Exception:  # noqa: BLE001
                 b = p.chromium.launch()
-            pg = b.new_page(viewport={"width": 420, "height": 800}, device_scale_factor=3)
-            pg.set_content(html, wait_until="networkidle", timeout=30000)
-            pg.wait_for_timeout(400)
-            pg.screenshot(path=str(path), full_page=True)
+            pg = b.new_page(viewport={"width": 800, "height": 600}, device_scale_factor=2)
+            for html, out in zip(pages, outs):
+                pg.set_content(html, wait_until="networkidle", timeout=30000)
+                pg.wait_for_timeout(300)
+                pg.screenshot(path=str(out), clip={"x": 0, "y": 0, "width": 800, "height": 600})
             b.close()
-        return
+        return outs
     except Exception as e:  # noqa: BLE001
         log.warning("Graphical picture failed (%s) - using the simple layout", str(e)[:150])
     draw_mpl(o, day, path)
+    return [path]
 
 
 # ---------------------------------------------------------------- WhatsApp (Green API)
@@ -650,15 +654,19 @@ def main():
              day, d["walkins"], d["pets"], d.get("new_pets"), d["total"], len(o["doctors"]), len(o["groomers"]))
     png = vs.OUTPUT_DIR / f"Adyar_Daily_{day}.png"
     png.parent.mkdir(parents=True, exist_ok=True)
-    draw(o, day, png)
-    try:
-        vs.sp_put_file(h, drive, png, f"{OUT_FOLDER}/{png.name}")
-    except Exception as e:  # noqa: BLE001
-        log.warning("Copy to SharePoint failed: %s", str(e)[:150])
+    pngs = draw(o, day, png)
+    for f in pngs:
+        try:
+            vs.sp_put_file(h, drive, f, f"{OUT_FOLDER}/{f.name}")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Copy to SharePoint failed: %s", str(e)[:150])
     if a.no_send:
         return 0
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
-    return 0 if wa_send(png, cap) else 1
+    ok = True
+    for i, f in enumerate(pngs):
+        ok = wa_send(f, cap if i == 0 else "") and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
