@@ -221,6 +221,8 @@ def compute(vbx, gfx, apx, seen, day, P=None):
         ser.append((dd, int(cd["cid"].nunique()), float(tot)))
     out["series"] = ser
     out["day"]["cat_sales"] = {k: float(y.loc[y["k"] == k, "amt"].sum()) for k in ("clin", "vacc", "groom", "board")}
+    q = pd.to_numeric(y["Qty"], errors="coerce").fillna(1) - pd.to_numeric(y["Return Qty"], errors="coerce").fillna(0)
+    out["day"]["cat_items"] = {k: int(round(q[y["k"] == k].sum())) for k in ("clin", "vacc", "groom", "board")}
     pets = set(y["pet"])
     if seen is not None:
         new = {p for p in pets if tuple(p.split("|", 1)) not in seen}
@@ -649,6 +651,13 @@ def insights(o, P, Pl, day, lm_from, lm_to):
         hi = max((r for r in docs if r[1] >= 2), key=lambda r: r[5], default=None)
         L.append(f"• Top doctor by sales: {top[0]} ({inr(top[3] + top[4])})" +
                  (f"; best avg bill: {hi[0]} ({inr(hi[5])})" if hi and hi[0] != top[0] else ""))
+    ci = d.get("cat_items", {})
+    L.append("")
+    L.append("*🩺 Services yesterday*")
+    for lab, k, ck in (("Clinical", "clin", "clinical"), ("Vaccination", "vacc", "vaccine"),
+                       ("Grooming", "groom", "grooming"), ("Boarding", "board", "boarding")):
+        n_s, n_c = ci.get(k, 0), d[ck]
+        L.append(f"• {lab}: {n_s} service{'' if n_s == 1 else 's'} · {n_c} customer{'' if n_c == 1 else 's'}")
     L.append("")
 
     # ABV leaderboards
