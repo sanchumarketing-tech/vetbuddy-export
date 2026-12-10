@@ -661,13 +661,23 @@ CSS2 = CSS + """
 .tb td.hl{background:#f0fdfa}
 .tb tr.sec td{background:#f8fafc;color:#0f766e;font-weight:700;font-size:10.5px}
 .up{color:#16a34a;font-weight:700}.dn2{color:#dc2626;font-weight:700}
+.ocard{border-top:3px solid #f47230}
+.top{flex-shrink:0}.p2{gap:7px}.p2 .top{padding:10px 16px}.p2 .title{font-size:17px}
+.p2 .kpi{padding:5px 11px}.p2 .kpi .v{font-size:18px;line-height:1.15}.p2 .ocard{padding:7px 12px}.p2 .ocard h3{margin-bottom:2px}
+.p2 .odoc{padding:2px 0}
+.odoc{display:grid;grid-template-columns:150px 1fr 62px;gap:8px;align-items:center;padding:3px 0;border-top:1px solid #f1f5f9}
+.odoc:first-of-type{border-top:none}
+.odoc .nm{font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odoc .sm{font-size:9.5px;color:#6b7280}
+.odoc .tv{text-align:right;font-weight:800;font-size:12px}
+.ab{font-size:9.5px;color:#6b7280;margin-top:2px}.ab b{color:#111827}.ab .o{color:#c2410c}
 """
 
 
-def _page2(body):
+def _page2(body, cls=""):
     return ('<!DOCTYPE html><html><head><meta charset="utf-8">'
             '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">'
-            f'<style>{CSS2}</style></head><body>{body}</body></html>')
+            f'<style>{CSS2}</style></head><body class="{cls}">{body}</body></html>')
 
 
 def build_pages(o, rv, day):
@@ -756,10 +766,24 @@ def build_pages(o, rv, day):
     groom = f'<div class="card"><h3>Groomers’ combo conversion <span>pet visits</span></h3><table class="tb">{gh}{gb}</table></div>'
     cs, cp = d.get("cat_sales", {}), d.get("cat_pets") or {}
     svc = "".join(f'<td>{lab}<br><b>{cp.get(k, 0)}</b> pets · {inr(cs.get(k, 0))}</td>' for lab, k in (("Clinical", "clin"), ("Vaccination", "vacc"), ("Grooming", "groom"), ("Boarding", "board")))
-    services = f'<div class="card"><h3>Services yesterday</h3><table class="tb" style="font-size:10.5px"><tr>{svc}</tr></table></div>'
-    p2 = _page2(top.replace("{title}", "Daily Review Scorecard").replace("{extra}", f'<div class="date" style="margin-top:2px">MTD {m["first"].strftime("%d")}–{day.strftime("%d %b")}</div>')
-                + kpis + clin + vacc + groom + services
-                + '<div class="small muted" style="text-align:center;margin-top:-3px">ABV before GST, net of returns, registration fees and zero-net pet-days left out · Combo = a Combo item on the groomed pet that day</div>')
+    services = f'<div class="card" style="padding:6px 12px"><h3 style="margin-bottom:2px">Services yesterday</h3><table class="tb" style="font-size:10.5px"><tr>{svc}</tr></table></div>'
+    docs = o["doctors"][:5]
+    dmx = max([r_[3] + max(r_[4], 0) for r_ in docs] + [1])
+    plural = lambda k, w: f'{k} {w}{"" if k == 1 else "s"}'
+    drows = "".join(
+        f'<div class="odoc"><div><div class="nm">{_esc(r_[0])}</div><div class="sm">{plural(r_[1], "invoice")} · {plural(r_[2], "pet")}</div></div>'
+        f'<div><div class="track" style="height:9px"><div class="fill" style="width:{100 * r_[3] / dmx:.1f}%;background:{C["vb"]}"></div>'
+        f'<div class="fill" style="width:{100 * max(r_[4], 0) / dmx:.1f}%;background:{C["gf"]};margin-left:2px"></div></div>'
+        f'<div class="ab">Avg bill <b>{inr(r_[5])}</b> · VetBuddy {inr(r_[3])} · <span class="o">Gofrugal <b style="color:#c2410c">{inr(r_[4])}</b></span></div></div>'
+        f'<div class="tv">{inr(r_[3] + r_[4])}</div></div>' for r_ in docs) or '<div class="small muted">No doctor bills yesterday</div>'
+    dvb, dgf = sum(r_[3] for r_ in docs), sum(r_[4] for r_ in docs)
+    overall = (f'<div class="card ocard"><h3>Doctors – overall ABV <span><i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:{C["vb"]}"></i> VetBuddy &nbsp;'
+               f'<i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:{C["gf"]}"></i> <b style="color:#c2410c">Gofrugal {inr(dgf)}</b></span></h3>{drows}</div>')
+    top2 = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div><div class="row sb">'
+            f'<div class="title">Daily Review Scorecard</div><div class="date" style="text-align:right">{day.strftime("%a, %d %b %Y")}<br>MTD {m["first"].strftime("%d")}–{day.strftime("%d %b")}</div></div></div>')
+    p2 = _page2(top2
+                + kpis + overall + clin + vacc + groom + services
+                , "p2")
     return [p1, p2]
 
 
