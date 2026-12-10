@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import vetbuddy_sales_export as vs  # noqa: E402
 
 FOLDERS = ["CRM Upload", "CRM Archive", "Gofrugal Upload", "Gofrugal Archive", "Appointment Status Archive"]
-SINCE = os.environ.get("BUNDLE_SINCE", "2026-10-01")
+SINCE = os.environ.get("BUNDLE_SINCE", "2026-12-09")
 
 
 def children(h, drive, folder):
