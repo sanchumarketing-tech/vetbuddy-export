@@ -789,8 +789,19 @@ def draw(o, day, path, rv=None):
 
 
 # ---------------------------------------------------------------- WhatsApp (Green API)
+_CHAT_IDS = {}
+
+
 def wa_chat_id(base, inst, tok, chat):
     chat = chat.strip()
+    if chat in _CHAT_IDS:
+        return _CHAT_IDS[chat]
+    cid = _wa_chat_id(base, inst, tok, chat)
+    _CHAT_IDS[chat] = cid
+    return cid
+
+
+def _wa_chat_id(base, inst, tok, chat):
     if chat.endswith(("@c.us", "@g.us")):
         return chat
     digits = re.sub(r"\D", "", chat)
@@ -1066,8 +1077,8 @@ def main():
             time.sleep(wait)
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
     ok = True
-    for i, f in enumerate(pngs):
-        ok = wa_send(f, cap if i == 0 else "") and ok
+    for f in pngs:                       # pictures back to back, no caption; the summary text follows
+        ok = wa_send(f, "") and ok
     ok = wa_text(text) and ok
     return 0 if ok else 1
 
