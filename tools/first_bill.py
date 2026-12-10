@@ -33,8 +33,9 @@ def scan(path):
                 v = ms.cell_value(row, ms.col_letter(i), ss)
                 if v not in (None, ""):
                     hdr[str(v).strip().lower()] = ms.col_letter(i)
-            cols = (hdr.get("date"), hdr.get("billed clinic"), hdr.get("invoice #"))
-            print("columns:", cols)
+            clin = hdr.get("billed clinic") or next((c for k, c in hdr.items() if "clinic" in k), None)
+            cols = (hdr.get("date"), clin, hdr.get("invoice #") or next((c for k, c in hdr.items() if "invoice" in k), None))
+            print("columns:", cols, [k for k in hdr if "clinic" in k or "invoice" in k])
             continue
         d = ms.cell_value(row, cols[0], ss)
         try:
@@ -43,7 +44,9 @@ def scan(path):
             continue
         u = unit_of(ms.cell_value(row, cols[1], ss))
         inv = ms.cell_value(row, cols[2], ss) if cols[2] else None
-        o = out.setdefault(u, {"first": d, "last": d, "rows": 0, "first_inv": set()})
+        o = out.setdefault(u, {"first": d, "last": d, "rows": 0, "first_inv": set(), "days": {}})
+        if inv:
+            o["days"].setdefault(d, set()).add(str(inv))
         o["rows"] += 1
         if d < o["first"]:
             o["first"], o["first_inv"] = d, set()
@@ -62,7 +65,7 @@ def main():
     r = requests.get(f"{vs.GRAPH}/drives/{drive['id']}/root:/{quote(folder)}:/children?$top=999&$select=name,id,size",
                      headers=h, timeout=60)
     r.raise_for_status()
-    files = [it for it in r.json()["value"] if re.search(r"master data", it["name"], re.I)
+    files = [it for it in r.json()["value"] if re.search(r"vetbuddy master data", it["name"], re.I)
              and it["name"].lower().endswith(".xlsx") and "live" not in it["name"].lower()]
     print("master files:", [f"{f['name']} ({f['size'] / 1e6:.0f} MB)" for f in files])
     for f in files:
@@ -81,6 +84,8 @@ def main():
         print(f"\n== {f['name']}")
         for u, o in sorted(res.items(), key=lambda kv: kv[1]["first"]):
             print(f"{u:<20} first {o['first']}  last {o['last']}  lines {o['rows']:>8}  invoices on first day {len(o['first_inv'])}")
+            if "madurai" in u.lower() or "valasaravakkam" in u.lower():
+                print("   first 12 billing days:", ", ".join(f"{k} ({len(v)})" for k, v in sorted(o["days"].items())[:12]))
         p.unlink()
 
 
