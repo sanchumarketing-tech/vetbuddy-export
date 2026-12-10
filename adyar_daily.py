@@ -224,6 +224,12 @@ def compute(vbx, gfx, apx, seen, day, P=None):
     q = pd.to_numeric(y["Qty"], errors="coerce").fillna(1) - pd.to_numeric(y["Return Qty"], errors="coerce").fillna(0)
     out["day"]["cat_items"] = {k: int(round(q[y["k"] == k].sum())) for k in ("clin", "vacc", "groom", "board")}
     out["day"]["cat_pets"] = {k: int(y.loc[y["k"] == k, "pet"].nunique()) for k in ("clin", "vacc", "groom", "board")}
+    in4 = set(y.loc[y["k"].isin(["clin", "vacc", "groom", "board"]), "pet"])
+    rest = y[~y["pet"].isin(in4)]
+    out["day"]["other_pets"] = int(rest["pet"].nunique())
+    if len(rest):
+        log.info("Pets outside the 4 services: %d; their lines: %s", rest["pet"].nunique(),
+                 rest.groupby([rest["Goods / Services"].fillna("?"), rest["Plan Category"].fillna("(blank)")]).size().to_dict())
     pets = set(y["pet"])
     if seen is not None:
         new = {p for p in pets if tuple(p.split("|", 1)) not in seen}
