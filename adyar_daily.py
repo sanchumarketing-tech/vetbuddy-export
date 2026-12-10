@@ -633,6 +633,10 @@ def insights(o, P, Pl, day, lm_from, lm_to):
     vs_avg = _pct(d["total"], davg)
     L.append(f"• Sales {inr(d['total'])} ({_arrow(vs_avg)} vs this month's daily avg {inr(davg)})"
              + (" – best day of the month so far 🎉" if best and best[0] == day and len(ser) > 2 else ""))
+    if Pl is not None:
+        sd = unit_blocks(Pl, lm_to).get(next((u for u in ul if u.lower() == me.lower()), ""), None)
+        if sd and sd["total"]:
+            L.append(f"• vs same day last month ({lm_to.strftime('%a %d %b')}: {inr(sd['total'])}): {_arrow(_pct(d['total'], sd['total']))}")
     L.append(f"• {d['walkins']} walk-ins, {d['pets']} pets" +
              (f", {d['new_pets']} new ({round(100 * d['new_pets'] / d['pets'])}%)" if d.get("new_pets") is not None and d["pets"] else ""))
     L.append(f"• Avg bill {inr(d['abv'])} vs MTD {inr(m['abv'])} ({_arrow(_pct(d['abv'], m['abv']))})")
@@ -676,27 +680,14 @@ def insights(o, P, Pl, day, lm_from, lm_to):
         L.append("")
 
     board(ud, "abv", inr, "🏆 Avg bill leaderboard – yesterday", minv=0)
-    board(um, "abv", inr, f"🏆 Avg bill leaderboard – MTD (1–{day.day} {day.strftime('%b')})")
 
-    # MTD sales leaderboard with growth vs last month
-    rows = sorted(um.items(), key=lambda r: -r[1]["total"])
-    net_tot = sum(b["total"] for _, b in rows) or 1
-    L.append(f"*💰 Sales MTD vs same days last month*")
-    for i, (u, b) in enumerate(rows):
-        g = _pct(b["total"], ul.get(u, {}).get("total")) if ul else None
-        line = f"{medal[i]} {u} {_short(b['total'])} ({round(100 * b['total'] / net_tot)}%) {_arrow(g) if ul else ''}".rstrip()
-        L.append(f"*{line} ◀*" if u.lower() == me.lower() else line)
-    L.append("")
-
+    net_tot = sum(b["total"] for b in um.values()) or 1
     # business summary
     import calendar
     dim = calendar.monthrange(day.year, day.month)[1]
     days_done = max(o.get("mtd_days") or day.day, 1)
     proj = m["total"] / day.day * dim
     L.append(f"*📈 {me} business summary – MTD*")
-    L.append(f"• Sales {inr(m['total'])} (VetBuddy {inr(m['vetbuddy'])}, pharmacy {inr(m['gofrugal'])}); "
-             f"{round(100 * m['total'] / net_tot)}% of network")
-    L.append(f"• {m['walkins']} walk-ins, {m['invoices']} invoices, avg bill {inr(m['abv'])}")
     lm = ul.get(next((u for u in ul if u.lower() == me.lower()), ""), None) if ul else None
     if lm:
         L.append(f"• vs {lm_from.strftime('%d')}–{lm_to.strftime('%d %b')}: sales {_arrow(_pct(m['total'], lm['total']))}, "
@@ -706,20 +697,6 @@ def insights(o, P, Pl, day, lm_from, lm_to):
                  f"vaccination {m['vaccine']} ({_arrow(_pct(m['vaccine'], lm['vaccine']))}), "
                  f"boarding {m['boarding']} ({_arrow(_pct(m['boarding'], lm['boarding']))})")
     L.append(f"• Run-rate {inr(m['total'] / day.day)}/day → month on track for ~{_short(proj)}")
-    # watch-outs
-    w = []
-    if a and a["total"] and a["noshow"] / a["total"] >= 0.15:
-        w.append(f"no-shows at {round(100 * a['noshow'] / a['total'])}% of appointments – reminder calls the evening before")
-    if m["gofrugal"] and m["total"] and m["gofrugal"] / m["total"] < 0.15:
-        w.append(f"pharmacy only {round(100 * m['gofrugal'] / m['total'])}% of sales – check prescriptions are billed in Gofrugal")
-    if lm and lm["vaccine"] and m["vaccine"] < 0.8 * lm["vaccine"]:
-        w.append("vaccinations behind last month – follow up due vaccine reminders")
-    if lm and lm["abv"] and m["abv"] < 0.95 * lm["abv"]:
-        w.append("avg bill lower than last month – push add-ons (diagnostics, pharmacy, grooming)")
-    if w:
-        L.append("")
-        L.append("*⚠️ Watch*")
-        L += [f"• {x}" for x in w]
     L.append("")
     L.append("_Vet on Wheels left out. Avg bill = (VetBuddy + Gofrugal) ÷ invoices._")
     text = "\n".join(L)
