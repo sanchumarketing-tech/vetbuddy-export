@@ -69,6 +69,7 @@ jobs:
           GREEN_API_URL: ${{ secrets.GREEN_API_URL }}
           GREEN_ID_INSTANCE: ${{ secrets.GREEN_ID_INSTANCE }}
           GREEN_API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ADYAR_WA_CHAT: ${{ secrets.ADYAR_WA_CHAT }}
         run: |
           args="--date ${{ steps.chk.outputs.day }}"
