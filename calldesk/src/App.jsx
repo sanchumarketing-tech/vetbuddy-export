@@ -1265,6 +1265,7 @@ export default function App() {
   const [depts, setDepts] = useState([]);   // departments: [{ name, calls }]
   const [err, setErr] = useState("");
   const brk = useBreak(!!me);   // everyone (agents and team leads): Break button and break screen
+  const mtg = useBreak(!!me, "meeting");   // 10 Dec 2026: Meeting button - same rules as Break
 
   const check = useCallback(() => {
     setErr("");
@@ -1305,7 +1306,7 @@ export default function App() {
             ))}
           </nav>
         )}
-        <div className="who"><BreakButton brk={brk} /><span>{me.name}</span><button className="link" onClick={out}>Sign out</button></div>
+        <div className="who"><BreakButton brk={brk} other={mtg} /><BreakButton brk={mtg} other={brk} /><span>{me.name}</span><button className="link" onClick={out}>Sign out</button></div>
         {isLead && tab === "list" && (
           <select className="agentpick" title="Whose list" value={agentId} onChange={(e) => setAgentId(Number(e.target.value))}>
             <option value={-1}>Everyone</option>
@@ -1318,7 +1319,8 @@ export default function App() {
       <RulesNotice me={me} />
       {isLead && <LeadAlerts />}
       {isLead && <BreakBar />}
-      {brk.b?.on_break ? <BreakScreen brk={brk} name={me.name} /> : <>
+      {isLead && <BreakBar kind="meeting" />}
+      {brk.b?.on_break ? <BreakScreen brk={brk} name={me.name} /> : mtg.b?.on_break ? <BreakScreen brk={mtg} name={me.name} /> : <>
       {tab === "list" && <CallList me={me} agentId={isLead ? agentId : me.id} agents={agents} day={day} setDay={setDay} />}
       {tab === "team" && (isLead && !FLAGS.agentLogsTab
         ? <div className="team-merged">{/* Team today + Agent dashboard on one page, one scroll (3 Dec 2026) */}

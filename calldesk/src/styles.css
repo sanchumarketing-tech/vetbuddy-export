@@ -630,6 +630,7 @@ html[data-theme="dark"] .rep-t.click { background: #18392f; color: #e9f3ee; } ht
 /* 26 Nov 2026: Break */
 .brk-btn { background: #fff4e3; color: #7a4a00; border: 1px solid #f2c27a; border-radius: 18px; padding: 5px 12px; font-weight: 700; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; margin-right: 6px; transition: transform .12s; }
 .brk-btn:hover { transform: translateY(-1px); } .brk-btn:disabled { opacity: .6; cursor: default; }
+.mtg-btn { background: #eef4ff; color: #1e3a8a; border-color: #a8c1f5; }
 .brk-today { font-weight: 500; font-size: 11.5px; opacity: .8; }
 .brk-screen { flex: 1; display: grid; place-items: center; padding: 24px; background: repeating-linear-gradient(135deg, #fffaf0 0 18px, #fff4e3 18px 36px); }
 .brk-card { background: var(--panel); border-radius: 20px; padding: 30px 34px; text-align: center; max-width: 440px; box-shadow: 0 18px 50px rgba(0,0,0,.12); border-top: 6px solid #f2a03d; animation: rules-pop .3s ease-out both; }
