@@ -508,8 +508,9 @@ def build_page(o, day):
         appt = '<div class="card grow"><h3>Appointments</h3><div class="small muted">File for this day not in yet.</div></div>'
 
     cs = d.get("cat_sales", {})
-    svc = [("Clinical", d["clinical"], cs.get("clin", 0)), ("Vaccination", d["vaccine"], cs.get("vacc", 0)),
-           ("Grooming", d["grooming"], cs.get("groom", 0)), ("Boarding", d["boarding"], cs.get("board", 0))]
+    cp = d.get("cat_pets") or {"clin": d["clinical"], "vacc": d["vaccine"], "groom": d["grooming"], "board": d["boarding"]}
+    svc = [("Clinical", cp["clin"], cs.get("clin", 0)), ("Vaccination", cp["vacc"], cs.get("vacc", 0)),
+           ("Grooming", cp["groom"], cs.get("groom", 0)), ("Boarding", cp["board"], cs.get("board", 0))]
     smx = max([v for _, v, _ in svc] + [1])
     services = ('<div class="card"><h3>Services <span>pets · sales</span></h3><div style="display:flex;flex-direction:column;gap:7px">' +
                 "".join(f'<div class="srow"><div>{k}</div><div class="track"><div class="fill" style="width:{max(2, 100 * v / smx):.1f}%;'
