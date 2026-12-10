@@ -667,6 +667,8 @@ def insights(o, P, Pl, day, lm_from, lm_to):
                        ("Grooming", "groom", "grooming"), ("Boarding", "board", "boarding")):
         n_s, n_p = ci.get(k, 0), d.get("cat_pets", {}).get(k, 0)
         L.append(f"• {lab}: {n_s} service{'' if n_s == 1 else 's'} · {n_p} pet{'' if n_p == 1 else 's'}")
+    multi = sum(d.get("cat_pets", {}).values()) + d.get("other_pets", 0) - d["pets"]
+    L.append(f"• Total {d['pets']} pets" + (f" ({multi} had more than one service)" if multi > 0 else ""))
     L.append("")
 
     # ABV leaderboards
