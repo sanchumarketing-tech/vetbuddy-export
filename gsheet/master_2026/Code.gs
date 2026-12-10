@@ -1,5 +1,6 @@
 /* ===================================================================
    VETBUDDY MASTER DATA 2 - 2026 (Google Sheet copy)
+   + target 'calllog' (Backend Call Log, last 3 months) and target 'appt' (Appointment Status, 10 Dec 2026)
    7 Dec 2026. Filled by the GitHub routine (vetbuddy_sales_export.py, push_gsheet) right after
    it updates "Vetbuddy Master Data 2.xlsx" in SharePoint: morning run and 11:47 PM run.
    Only 2026 rows (the whole master is more than a Google Sheet can hold).
@@ -42,6 +43,23 @@ function doPost(e) {
     if (!b.token || b.token !== p.getProperty('TOKEN')) return mcOut_({ ok: false, error: 'bad token' });
     lock.waitLock(60000);
     // 8 Dec 2026: target 'calllog' = the Backend Call Log copy (last 3 months), another Google Sheet
+    // 10 Dec 2026: target 'appt' = Appointment Status copy (tabs Sheet1 and Next day), made on first use
+    if (b.target === 'appt') {
+      if (b.action === 'appt_ping') return mcOut_({ ok: true, appt: true, sheet: p.getProperty('APPT_SHEET_ID') || '' });
+      var aid = p.getProperty('APPT_SHEET_ID'), ass;
+      if (aid) ass = SpreadsheetApp.openById(aid);
+      else {
+        ass = SpreadsheetApp.create('Appointment Status (Live)');
+        p.setProperty('APPT_SHEET_ID', ass.getId());
+      }
+      var tab = b.tab || 'Sheet1';
+      var ash = ass.getSheetByName(tab) || ass.insertSheet(tab);
+      var out = mcCalllog_(ass, ash, b);
+      if (b.action === 'begin') {
+        var j = JSON.parse(out.getContent()); j.url = ass.getUrl(); return mcOut_(j);
+      }
+      return out;
+    }
     var calllog = b.target === 'calllog';
     var ss = SpreadsheetApp.openById(p.getProperty(calllog ? 'CALLLOG_SHEET_ID' : 'SHEET_ID'));
     var sh = ss.getSheetByName(MC.DATA) || ss.insertSheet(MC.DATA, 0);

@@ -19,7 +19,7 @@ on:
       run:
         description: "Which run"
         type: choice
-        options: ["yesterday -> Sheet1", "today (now) -> Next day", "created files only"]
+        options: ["yesterday -> Sheet1", "today (now) -> Next day", "created files only", "Google Sheet copy only"]
         default: "yesterday -> Sheet1"
       date:
         description: "Sheet1 only: one day to add, YYYY-MM-DD (empty = yesterday)"
@@ -87,6 +87,7 @@ jobs:
           IN_FILE_ONLY: ${{ inputs.file_only }}
           IN_RUN: ${{ inputs.run }}
         run: |
+          if [ "$IN_RUN" = "Google Sheet copy only" ]; then echo "Google Sheet copy only"; exit 0; fi
           args=""
           if [ "$IN_TODAY" = "true" ]; then
             args="--today"
@@ -103,6 +104,26 @@ jobs:
           # 9 Dec 2026: appointments CREATED on the day (any appointment day) -> VetBuddy_AppointmentsCreated_<day>.xlsx
           # for the Backend MIS. A failure here does not fail the morning run.
           python vetbuddy_appointments_export.py ${args/--file-only/} --created || echo "::warning::created-appointments file not made"
+
+      # 10 Dec 2026: Google Sheet live copy "Appointment Status (Live)" (tabs Sheet1 + Next day), rewritten from the
+      # saved master after every update. It cannot fail the job.
+      - name: Google Sheet copy (Appointment Status (Live))
+        if: success() && inputs.file_only != true
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/apptcopy
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_APPT_SITE_URL: ${{ vars.SP_APPT_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          SP_APPT_LIBRARY: ${{ vars.SP_APPT_LIBRARY || 'Documents' }}
+          SP_APPT_MASTER_PATH: ${{ vars.SP_APPT_MASTER_PATH || 'Sanchu Reports/Appointment Status.xlsx' }}
+          SP_APPT_SHEET: ${{ vars.SP_APPT_SHEET || 'Sheet1' }}
+          SP_APPT_TODAY_SHEET: ${{ vars.SP_APPT_TODAY_SHEET || 'Next day' }}
+          GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
+          GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
+        run: python appt_gsheet.py
 
       # Day's file + log on GitHub for 14 days (also on failure, for diagnosis)
       # Call Desk: write this job's data into the database too (16 Nov 2026). It cannot fail the job.
