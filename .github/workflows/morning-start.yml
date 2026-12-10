@@ -120,3 +120,30 @@ jobs:
           done
           s=$(gh api "repos/$REPO/actions/runs/$CD" --jq '.conclusion')
           [ "$s" = success ] || { echo "::error::Call Desk list: $s"; exit 1; }
+
+  # 10 Dec 2026: Adyar daily picture + insights to the WhatsApp group at exactly 8:00 AM IST.
+  # Every wake-up between 6:00 and 7:55 AM IST checks; the first one starts adyar-daily.yml, which waits for
+  # yesterday's files, builds everything early and sends at 8:00 sharp. Later wake-ups see it running/sent and stop.
+  adyar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          now_min=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+          if [ "$now_min" -lt 360 ] || [ "$now_min" -ge 475 ]; then
+            echo "It is $(TZ=Asia/Kolkata date +%H:%M) IST - the Adyar report is started between 6:00 and 7:55 AM."; exit 0
+          fi
+          day=$(TZ=Asia/Kolkata date -d yesterday +%F)
+          if [ "$(gh api "repos/$REPO/actions/artifacts?name=adyar-sent-$day" --jq '.total_count')" != "0" ]; then
+            echo "Adyar report for $day already sent."; exit 0
+          fi
+          today=$(TZ=Asia/Kolkata date +%F)
+          since=$(date -u -d "$today 00:00 +0530" +%Y-%m-%dT%H:%M:%SZ)
+          busy=$(gh api "repos/$REPO/actions/workflows/adyar-daily.yml/runs?per_page=20&created=>=$since" \
+                 --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length')
+          if [ "$busy" != "0" ]; then echo "Adyar report already started today - waiting to send at 8:00."; exit 0; fi
+          gh api -X POST "repos/$REPO/actions/workflows/adyar-daily.yml/dispatches" -f ref=main \
+            -f 'inputs[send_at]=08:00' -f 'inputs[wait_until]=09:45' && echo "Started Adyar report (sends at 8:00 AM IST)"

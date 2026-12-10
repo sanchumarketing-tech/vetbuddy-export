@@ -765,20 +765,40 @@ def wa_text(text):
 
 
 # ---------------------------------------------------------------- main
+def _ist_today_at(hhmm):
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    now = dt.datetime.now(IST)
+    return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="day (YYYY-MM-DD), default yesterday")
     ap.add_argument("--no-send", action="store_true")
+    ap.add_argument("--send-at", default="", help="HH:MM IST - build early, send exactly at this time")
+    ap.add_argument("--wait-until", default="", help="HH:MM IST - keep checking for yesterday's files until then")
     a = ap.parse_args()
     day = dt.date.fromisoformat(a.date) if a.date else (dt.datetime.now(IST) - dt.timedelta(days=1)).date()
-    h = {"Authorization": f"Bearer {vs.graph_token()}"}
-    drive = vs.sp_drive(h)["id"]
-    vbi = pick_mtd(h, drive, FOLDERS_VB, "VetBuddy_GoodsServices", day)
-    gfi = pick_mtd(h, drive, FOLDERS_GF, "Gofrugal_Pharmacy", day)
+    import time
+    deadline = _ist_today_at(a.wait_until) if a.wait_until else None
+    # the appointment file is nice to have: wait for it only until 15 min before the send time
+    appt_dl = (_ist_today_at(a.send_at) - dt.timedelta(minutes=15)) if a.send_at else deadline
+    while True:
+        h = {"Authorization": f"Bearer {vs.graph_token()}"}
+        drive = vs.sp_drive(h)["id"]
+        vbi = pick_mtd(h, drive, FOLDERS_VB, "VetBuddy_GoodsServices", day)
+        gfi = pick_mtd(h, drive, FOLDERS_GF, "Gofrugal_Pharmacy", day)
+        api = next((it for it in children(h, drive, AP_FOLDER) if it["name"] == f"VetBuddy_AppointmentStatus_{day}.xlsx"), None)
+        if vbi and gfi and (api or not deadline or (appt_dl and dt.datetime.now(IST) >= appt_dl)):
+            break
+        if not deadline or dt.datetime.now(IST) >= deadline:
+            break
+        log.info("Waiting for yesterday's files (VetBuddy %s, Gofrugal %s, appointments %s) - checking again in 5 min",
+                 "yes" if vbi else "no", "yes" if gfi else "no", "yes" if api else "no")
+        time.sleep(300)
     if not vbi or not gfi:
         log.error("Yesterday's %s file is not in SharePoint yet", "VetBuddy" if not vbi else "Gofrugal")
         return 3
-    api = next((it for it in children(h, drive, AP_FOLDER) if it["name"] == f"VetBuddy_AppointmentStatus_{day}.xlsx"), None)
     log.info("Files: %s, %s, appointments %s", vbi["name"], gfi["name"], "yes" if api else "not yet")
     seen = None
     if vs.SP_MASTER_PATH:
@@ -822,6 +842,11 @@ def main():
             log.warning("Copy to SharePoint failed: %s", str(e)[:150])
     if a.no_send:
         return 0
+    if a.send_at:
+        wait = (_ist_today_at(a.send_at) - dt.datetime.now(IST)).total_seconds()
+        if wait > 0:
+            log.info("Picture ready - waiting %.0f min to send at %s IST", wait / 60, a.send_at)
+            time.sleep(wait)
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
     ok = True
     for i, f in enumerate(pngs):
