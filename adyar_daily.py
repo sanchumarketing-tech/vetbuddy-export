@@ -227,6 +227,8 @@ def compute(vbx, gfx, apx, seen, day, P=None):
     in4 = set(y.loc[y["k"].isin(["clin", "vacc", "groom", "board"]), "pet"])
     rest = y[~y["pet"].isin(in4)]
     out["day"]["other_pets"] = int(rest["pet"].nunique())
+    nk = y[y["k"].isin(["clin", "vacc", "groom", "board"])].groupby("pet")["k"].nunique()
+    out["day"]["multi_pets"] = int((nk > 1).sum())
     log.info("Service pets %s, items %s", out["day"]["cat_pets"], out["day"]["cat_items"])
     if len(rest):
         log.info("Pets outside the 4 services: %d; their lines: %s", rest["pet"].nunique(),
@@ -667,7 +669,7 @@ def insights(o, P, Pl, day, lm_from, lm_to):
                        ("Grooming", "groom", "grooming"), ("Boarding", "board", "boarding")):
         n_s, n_p = ci.get(k, 0), d.get("cat_pets", {}).get(k, 0)
         L.append(f"• {lab}: {n_s} service{'' if n_s == 1 else 's'} · {n_p} pet{'' if n_p == 1 else 's'}")
-    multi = sum(d.get("cat_pets", {}).values()) + d.get("other_pets", 0) - d["pets"]
+    multi = d.get("multi_pets", 0)
     L.append(f"• Total {d['pets']} pets" + (f" ({multi} had more than one service)" if multi > 0 else ""))
     L.append("")
 
