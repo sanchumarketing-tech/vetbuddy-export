@@ -227,6 +227,7 @@ def compute(vbx, gfx, apx, seen, day, P=None):
     in4 = set(y.loc[y["k"].isin(["clin", "vacc", "groom", "board"]), "pet"])
     rest = y[~y["pet"].isin(in4)]
     out["day"]["other_pets"] = int(rest["pet"].nunique())
+    log.info("Service pets %s, items %s", out["day"]["cat_pets"], out["day"]["cat_items"])
     if len(rest):
         log.info("Pets outside the 4 services: %d; their lines: %s", rest["pet"].nunique(),
                  rest.groupby([rest["Goods / Services"].fillna("?"), rest["Plan Category"].fillna("(blank)")]).size().to_dict())
