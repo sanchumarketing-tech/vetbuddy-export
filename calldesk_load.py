@@ -341,6 +341,22 @@ def load_leads(cur, today):
 
 
 # ----------------------------------------------------------------------------- main
+BLR_RE = "koramangala|whitefield|bangalore|bengaluru"
+BLR_BLOCK_SQL = f"""
+insert into calldesk.exclusions (phone, reason, note, added_by)
+select phone, 'other', 'Bangalore customer (billed / booked only at a Bangalore clinic)', 'Bangalore block 11-Dec-2026'
+  from (select calldesk.norm_phone(client_phone) phone, coalesce(nullif(billed_clinic, ''), sales_unit) u
+          from vetbuddy.sales where client_phone is not null
+        union all select calldesk.norm_phone(phone), clinic from calldesk.appointments
+        union all select calldesk.norm_phone(phone), unit from calldesk.leads) h
+ where phone ~ '^[6-9]\\d{{9}}$'
+ group by phone
+having bool_or(coalesce(u, '') ~* '{BLR_RE}')
+   and not bool_or(coalesce(u, '') <> '' and u !~* 'unmapped' and u !~* '{BLR_RE}')
+on conflict (phone) do nothing
+"""
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Call Desk daily load + list build")
     p.add_argument("--day", help="list day YYYY-MM-DD (default: today IST)")
@@ -401,6 +417,17 @@ def main(argv=None) -> int:
             conn.commit()
             log.info("Rebalanced %s: %s", today, json.dumps(stats))
         if not a.no_build and (not a.only or "build" in a.only):
+            # 11 Dec 2026: Bangalore customers (billed / booked / lead only at Koramangala / Whitefield) never come
+            # to the Call Desk - new ones are put on the exclusion list every morning before the list is built
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("set local statement_timeout = '5min'")
+                    cur.execute(BLR_BLOCK_SQL)
+                    log.info("Bangalore numbers newly excluded: %s", cur.rowcount)
+                conn.commit()
+            except Exception as e:  # noqa: BLE001
+                conn.rollback()
+                log.error("Bangalore block failed (list still built, existing blocks still apply): %s", e)
             with conn.cursor() as cur:
                 # the database default is 2 minutes; building and balancing 30 agents' lists can take longer
                 cur.execute("set local statement_timeout = '15min'")
