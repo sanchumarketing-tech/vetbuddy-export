@@ -31,7 +31,8 @@ def main():
           union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), clinic from calldesk.appointments
           union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), unit from calldesk.leads) x
         group by phone
-        having bool_or(coalesce(u, '') ~* '{blr}') and not bool_or(coalesce(u, '') <> '' and coalesce(u, '') !~* '{blr}')""")
+        having bool_or(coalesce(u, '') ~* '{blr}')
+           and not bool_or(coalesce(u, '') <> '' and u !~* 'unmapped' and coalesce(u, '') !~* '{blr}')""")
     ps = sorted({p for (p,) in cur.fetchall() if p}); print("BLR", len(ps)); out.append("BLR"); out += ps
     # every number that ever billed anywhere (to tell old customers apart, if needed)
     # VetBuddy Vet on Wheels customers (to top up lead lists): phone, client, pet, unit, last visit, visits
