@@ -570,6 +570,41 @@ def _vacc_lines(x):
     return x[(x["k"] == "vacc") | extra]
 
 
+VAC_ITEMS = r"(?i)nobivac|vaccin|canigen|vanguard|eurican|defensor|rabisin|purevax|felocell|duramune|megavac|biocan|rabigen|raksha"
+
+
+def _with_gf_vacc(vl, g, r):
+    """add Gofrugal vaccine items (sold in pharmacy, net of returns) to the VetBuddy vaccine lines.
+    Gofrugal has no pet, so each doctor-day's Gofrugal vaccine amount is shared equally across the pets that
+    doctor vaccinated in VetBuddy that day; a doctor-day with no VetBuddy vaccine counts each Gofrugal bill as a pet."""
+    if "Item Name" not in g:
+        return vl
+    g = g[g["Item Name"].astype(str).str.contains(VAC_ITEMS)]
+    r = r[r["Item Name"].astype(str).str.contains(VAC_ITEMS)] if "Item Name" in r else r.iloc[0:0]
+    if not len(g) and not len(r):
+        return vl
+    d = vl[vl["Doctor"].fillna("").str.startswith("Dr")]
+    dc = d["Doctor"].map(lambda n: code(n) or n)
+    name = dict(zip(dc, d["Doctor"]))
+    pets = d.assign(dc=dc).groupby(["dc", "day"])["pet"].unique()
+    amt = g.groupby(["doc", "day"])["amt"].sum()
+    bills = g.groupby(["doc", "day"])["Bill No"].unique() if "Bill No" in g else None
+    if len(r):
+        rdoc = r["Doctor Name"].map(gdoc) if "Doctor Name" in r else pd.Series([None] * len(r), index=r.index)
+        amt = amt.add(r.assign(doc=rdoc).groupby(["doc", "day"])["amt"].sum() * -1, fill_value=0)
+    rows = []
+    for (doc, day_), a in amt.items():
+        nm = name.get(doc) or (f"Dr {doc}" if doc else None)
+        if nm is None:
+            continue
+        ps = pets.get((doc, day_))
+        if ps is None or not len(ps):
+            ps = [f"gf|{b}" for b in (bills.get((doc, day_), []) if bills is not None else [])] or [f"gf|{doc}|{day_}"]
+        for pt in ps:
+            rows.append({"Doctor": nm, "pet": pt, "day": day_, "amt": a / len(ps)})
+    return pd.concat([vl, pd.DataFrame(rows)], ignore_index=True) if rows else vl
+
+
 def _abv_table(lines):
     """per doctor: pet-days with net > 0 and ABV; plus unit total (pets de-duplicated)"""
     d = lines[lines["Doctor"].fillna("").str.startswith("Dr")]
@@ -667,7 +702,9 @@ def review(Pall, day, appts=None):
     yd = v[v["day"] == day]
     clin = lambda x: x[(x["k"] == "clin") & ~x["t"].str.contains("(?i)registration")]
     cd, ctot_d = _abv_table(clin(yd)); cm, ctot_m = _abv_table(clin(mt))
-    vd, vtot_d = _abv_table(_vacc_lines(yd)); vm, vtot_m = _abv_table(_vacc_lines(mt))
+    gsel = lambda a, b: (gs[(gs["day"] >= a) & (gs["day"] <= b)], gr[(gr["day"] >= a) & (gr["day"] <= b)])
+    vd, vtot_d = _abv_table(_with_gf_vacc(_vacc_lines(yd), *gsel(day, day)))
+    vm, vtot_m = _abv_table(_with_gf_vacc(_vacc_lines(mt), *gsel(first, day)))
     docs = sorted(set(cm.index) | set(vm.index), key=lambda n: -(cm["sum"].get(n, 0) + vm["sum"].get(n, 0)))
     clean = lambda n: re.sub(r"\s*P\d{5}", "", str(n)).replace("Dr.", "Dr").strip()
 
@@ -811,7 +848,7 @@ def build_pages(o, rv, day):
         body += f'<tr class="b"><td>Unit total</td><td>{dn}</td><td>{rs(ds / dn if dn else None)}</td><td>{mn}</td><td>{rs(ms_ / mn if mn else None)}</td></tr>'
         return f'<div class="card"><h3>{title} <span>{sub}</span></h3><table class="tb">{h_}{body}</table></div>'
     clin = abv_card("Clinical ABV", rv["clin"], rv["clin_tot"], "net sales per billed pet per day")
-    vacc = abv_card("Vaccination ABV", rv["vacc"], rv["vacc_tot"], "incl. cold-chain & disposable charges")
+    vacc = abv_card("Vaccination ABV", rv["vacc"], rv["vacc_tot"], "VetBuddy + Gofrugal vaccines · incl. cold-chain & disposable")
     gh = '<tr><th>Groomer</th><th>Groomed<br>yday</th><th>Combo<br>yday</th><th>Rate</th><th>Groomed<br>MTD</th><th>Combo<br>MTD</th><th>Rate</th></tr>'
     gb = "".join(f'<tr><td>{_esc(r[0])}</td><td class=hl>{r[1]}</td><td class=hl>{r[2]}</td><td class=hl>{pct(r[2], r[1])}</td><td>{r[3]}</td><td>{r[4]}</td><td>{pct(r[4], r[3])}</td></tr>' for r in rv["groom"])
     gb += f'<tr class="b"><td>Team</td><td>{gdn}</td><td>{gdc}</td><td>{pct(gdc, gdn)}</td><td>{gmn}</td><td>{gmc}</td><td>{pct(gmc, gmn)}</td></tr>'
