@@ -14,6 +14,25 @@ def main():
                             "union select right(regexp_replace(phone, '\\D', '', 'g'), 10) from calldesk.deceased_marked where phone is not null")]:
         cur.execute(q); ps = sorted({p for (p,) in cur.fetchall() if p})
         print(tag, len(ps)); out.append(tag); out += ps
+    # unit names seen (names + counts only, no numbers) - to spot the Bangalore clinics
+    for tag, q in [("sales", "select sales_unit, count(distinct client_phone) from vetbuddy.sales group by 1 order by 2 desc"),
+                   ("old", "select last_unit, count(*) from vetbuddy.sales_old_summary group by 1 order by 2 desc"),
+                   ("appt", "select clinic, count(*) from calldesk.appointments group by 1 order by 2 desc"),
+                   ("lead", "select unit, count(*) from calldesk.leads group by 1 order by 2 desc"),
+                   ("queue", "select unit, count(*) from calldesk.queue group by 1 order by 2 desc")]:
+        cur.execute(q)
+        print("UNITS", tag, "|", " ; ".join(f"{u}={n}" for u, n in cur.fetchall()))
+    # Bangalore customers: every unit they were seen at is a Bangalore clinic
+    blr = "koramangala|whitefield|bangalore|bengaluru|indiranagar|hsr|jayanagar|hebbal|electronic city|marathahalli|yelahanka|banashankari|kora|blr"
+    cur.execute(f"""select phone from (
+          select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) phone, sales_unit u from vetbuddy.sales where client_phone is not null
+          union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), last_unit from vetbuddy.sales_old_summary
+          union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), clinic from calldesk.appointments
+          union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), unit from calldesk.leads) x
+        group by phone
+        having bool_or(coalesce(u, '') ~* '{blr}') and not bool_or(coalesce(u, '') <> '' and coalesce(u, '') !~* '{blr}')""")
+    ps = sorted({p for (p,) in cur.fetchall() if p}); print("BLR", len(ps)); out.append("BLR"); out += ps
+    # every number that ever billed anywhere (to tell old customers apart, if needed)
     # VetBuddy Vet on Wheels customers (to top up lead lists): phone, client, pet, unit, last visit, visits
     cur.execute("""select p, (array_agg(client_name order by sale_date desc))[1], (array_agg(patient_name order by sale_date desc))[1],
                           (array_agg(u order by sale_date desc))[1], max(sale_date), count(distinct sale_date)
