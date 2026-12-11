@@ -14,6 +14,11 @@ def main():
                             "union select right(regexp_replace(phone, '\\D', '', 'g'), 10) from calldesk.deceased_marked where phone is not null")]:
         cur.execute(q); ps = sorted({p for (p,) in cur.fetchall() if p})
         print(tag, len(ps)); out.append(tag); out += ps
+    # deceased pets one by one (a parent with one deceased pet still has the others)
+    cur.execute("select pet_id from calldesk.deceased_pets union select pet_id from calldesk.deceased_marked")
+    ids = sorted({str(x).strip() for (x,) in cur.fetchall() if x}); print("DEADPET", len(ids)); out.append("DEADPET"); out += ids
+    cur.execute("select right(regexp_replace(phone, '\\D', '', 'g'), 10) || '|' || lower(trim(pet_lc)) from calldesk.deceased_map where pet_lc is not null")
+    pn = sorted({x for (x,) in cur.fetchall() if x}); print("DEADPN", len(pn)); out.append("DEADPN"); out += pn
     # unit names seen (names + counts only, no numbers) - to spot the Bangalore clinics
     for tag, q in [("sales", "select sales_unit, count(distinct client_phone) from vetbuddy.sales group by 1 order by 2 desc"),
                    ("unmapped_billed", "select billed_clinic, count(distinct client_phone) from vetbuddy.sales where sales_unit like '%%UNMAPPED%%' group by 1 order by 2 desc limit 40"),
