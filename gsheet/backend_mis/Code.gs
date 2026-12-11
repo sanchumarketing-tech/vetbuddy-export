@@ -660,6 +660,7 @@ function bmBuildSM_() {
   var n = ags.length, z = function () { return [0, 0, 0, 0, 0, 0, 0]; };   // created, booked, visited, revenue, completed, noshow, cancelled
   var per = ags.map(z), byDay = {}, mtd = ags.map(function () { return 0; });
   var y = bmYesterday_(), m0 = sal.f;   // target counts the salary month (21st - 20th)
+  var visSal = ags.map(function () { return 0; }), visDay = {};   // visits in the salary month (for "To achieve target")
   var who = function (by) { var a = bmWho_(info, 'V', String(by)); return idx[a.name]; };
   var day = function (d) { return byDay[d] || (byDay[d] = ags.map(z)); };
   bmReadCd_().forEach(function (r) {
@@ -670,6 +671,7 @@ function bmBuildSM_() {
   bmReadAd_().forEach(function (r) {
     var i = who(r[A.BY]); if (i == null) return;
     if (r[A.SG] === SG[0] && r[A.D] >= m0 && r[A.D] <= y) mtd[i]++;   // target = completed appointments in the salary month
+    if (r[A.VIS] === 'Yes' && r[A.D] >= m0 && r[A.D] <= y) { visSal[i]++; (visDay[r[A.D]] = visDay[r[A.D]] || ags.map(function () { return 0; }))[i]++; }
     if (r[A.D] < p.f || r[A.D] > p.t) return;
     [per[i], day(r[A.D])[i]].forEach(function (m) {
       m[1]++; if (r[A.VIS] === 'Yes') { m[2]++; m[3] += Number(r[A.AMT]) || 0; }
@@ -691,16 +693,50 @@ function bmBuildSM_() {
   var cell = function (m, k) { return k === 3 ? bmPct_(m[2], m[1]) : k === 4 ? Math.round(m[3]) : k === 8 ? bmPct_(m[5], m[1]) : m[k > 4 ? k - 1 : k]; };
   var sr = lab.map(function (l, k) { return [l].concat(per.map(function (m) { return cell(m, k); })); });
   row = bmTable_(sh, row + 1, 'Side by side - ' + p.label, ['Measure'].concat(ags.map(function (a) { return a.name; })), sr, false);
-  // 3. day by day: Created / Booked / Visited for each agent
+  // 3. day by day: Created / Booked / Visited / To achieve target for each agent
+  // To achieve target (11 Dec 2026) = visits still needed for the salary-month target / days left in the salary month,
+  // counted at the start of that day: day 1 = 100 / 30; 2 visits on day 1 -> day 2 = 98 / 29. Salary-month days only.
   var head = ['Date', 'Day'], dr = [];
-  ags.forEach(function (a) { head.push(a.name + ' - Created', a.name + ' - Booked', a.name + ' - Visited'); });
+  ags.forEach(function (a) { head.push(a.name + ' - Created', a.name + ' - Booked', a.name + ' - Visited', a.name + ' - To achieve target'); });
+  var salDays = []; for (var dd = sal.f; dd <= sal.t; dd = bmAdd_(dd, 1)) salDays.push(dd);
+  var need = function (d, i) {   // visits needed per day from day d (visits before d in the salary month)
+    if (d < sal.f || d > sal.t) return '';
+    var before = 0; salDays.forEach(function (x) { if (x < d && visDay[x]) before += visDay[x][i]; });
+    return bmR1_(Math.max(0, target - before) / bmDays_(d, sal.t));
+  };
   Object.keys(byDay).filter(function (d) { return d >= p.f && d <= p.t; }).sort().forEach(function (d) {
-    var r = [bmFmtD_(d), bmDow_(d)]; byDay[d].forEach(function (m) { r.push(m[0], m[1], m[2]); }); dr.push(r);
+    var r = [bmFmtD_(d), bmDow_(d)]; byDay[d].forEach(function (m, i) { r.push(m[0], m[1], m[2], need(d, i)); }); dr.push(r);
   });
-  if (dr.length > 1) { var t = ['TOTAL', '']; per.forEach(function (m) { t.push(m[0], m[1], m[2]); }); dr.push(t); }
-  row = bmTable_(sh, row + 1, 'Day by day - Created / Booked / Visited', head, dr, dr.length > 1);
+  var tot = dr.length > 1;
+  if (tot) { var t = ['TOTAL', '']; per.forEach(function (m) { t.push(m[0], m[1], m[2], ''); }); dr.push(t); }
+  var nData = dr.length;
+  if (dr.length) {   // below the total: what is left for the salary-month target (visits up to yesterday)
+    var leftD = y >= sal.t ? 0 : bmDays_(bmAdd_(y, 1), sal.t);
+    var blank = function () { return head.map(function () { return ''; }); };
+    var r1 = blank(), r2 = blank(), r3 = blank();
+    r1[0] = 'Visits left to reach target (' + target + ' visits, salary month ' + bmFmtD_(sal.f) + ' to ' + bmFmtD_(sal.t) + ')';
+    r2[0] = 'Days left in salary month (from today)'; r3[0] = 'Average visits required per day';
+    ags.forEach(function (a, i) {
+      var c = 2 + 4 * i + 3, vl = Math.max(0, target - visSal[i]);
+      r1[c] = vl; r2[c] = leftD; r3[c] = leftD > 0 ? bmR1_(vl / leftD) : (vl > 0 ? 'Missed' : 'Done');
+    });
+    dr.push(r1, r2, r3);
+  }
+  var t0 = row + 1;
+  row = bmTable_(sh, t0, 'Day by day - Created / Booked / Visited / To achieve target', head, dr, tot);
+  if (dr.length) {
+    ags.forEach(function (a, i) {
+      var c = 2 + 4 * i + 4;   // 1-based column of "To achieve target"
+      sh.getRange(t0 + 2, c, dr.length, 1).setNumberFormat('0.0').setFontWeight('bold').setFontColor('#9a3412').setBackground('#fff7ed');
+    });
+    var fr = t0 + 2 + nData;
+    sh.getRange(fr, 1, 3, head.length).setFontWeight('bold').setBackground('#fff7ed');
+    sh.getRange(fr, 1, 2, head.length).setNumberFormat('0');
+    sh.getRange(fr, 1, 3, 1).setWrap(true);
+    if (tot) sh.getRange(t0 + 1 + nData, 1, 1, head.length).setBackground(C.total);
+  }
   sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
-  for (var c = 2; c <= 2 + 3 * n; c++) sh.setColumnWidth(c + 1, 95);
+  for (var c = 2; c <= 2 + 4 * n; c++) sh.setColumnWidth(c + 1, 95);
 }
 
 function onEdit(e) {
