@@ -16,6 +16,8 @@ def main():
         print(tag, len(ps)); out.append(tag); out += ps
     # unit names seen (names + counts only, no numbers) - to spot the Bangalore clinics
     for tag, q in [("sales", "select sales_unit, count(distinct client_phone) from vetbuddy.sales group by 1 order by 2 desc"),
+                   ("unmapped_billed", "select billed_clinic, count(distinct client_phone) from vetbuddy.sales where sales_unit like '%%UNMAPPED%%' group by 1 order by 2 desc limit 40"),
+                   ("unmapped_performed", "select performed_clinic, count(distinct client_phone) from vetbuddy.sales where sales_unit like '%%UNMAPPED%%' group by 1 order by 2 desc limit 40"),
                    ("old", "select last_unit, count(*) from vetbuddy.sales_old_summary group by 1 order by 2 desc"),
                    ("appt", "select clinic, count(*) from calldesk.appointments group by 1 order by 2 desc"),
                    ("lead", "select unit, count(*) from calldesk.leads group by 1 order by 2 desc"),
@@ -25,8 +27,7 @@ def main():
     # Bangalore customers: every unit they were seen at is a Bangalore clinic
     blr = "koramangala|whitefield|bangalore|bengaluru|indiranagar|hsr|jayanagar|hebbal|electronic city|marathahalli|yelahanka|banashankari|kora|blr"
     cur.execute(f"""select phone from (
-          select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) phone, sales_unit u from vetbuddy.sales where client_phone is not null
-          union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), last_unit from vetbuddy.sales_old_summary
+          select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) phone, coalesce(nullif(billed_clinic, ''), sales_unit) u from vetbuddy.sales where client_phone is not null
           union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), clinic from calldesk.appointments
           union all select right(regexp_replace(phone, '\\D', '', 'g'), 10), unit from calldesk.leads) x
         group by phone
