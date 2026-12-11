@@ -1,1 +1,12 @@
 2026-12-07 17:20:54,735  ERROR  SharePoint settings / SP_MASTER_PATH missing
+2026-12-10 11:05:57,052  INFO  Service pets {'clin': 14, 'vacc': 1, 'groom': 12, 'board': 7}, items {'clin': 86, 'vacc': 2, 'groom': 22, 'board': 10}
+2026-12-10 11:09:24,197  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 13:40:49,574  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 14:49:53,598  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 15:10:37,789  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 15:11:12,921  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 15:11:51,893  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 15:12:28,341  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 17:10:58,432  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-10 17:11:43,231  INFO  Service pets {'clin': 22, 'vacc': 5, 'groom': 19, 'board': 4}, items {'clin': 133, 'vacc': 5, 'groom': 76, 'board': 11}
+2026-12-11 10:25:38,356  INFO  Service pets {'clin': 14, 'vacc': 1, 'groom': 12, 'board': 7}, items {'clin': 86, 'vacc': 2, 'groom': 22, 'board': 10}

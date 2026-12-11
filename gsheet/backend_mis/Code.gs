@@ -733,7 +733,7 @@ function bmBuildSM_() {
     sh.getRange(fr, 1, 3, head.length).setFontWeight('bold').setBackground('#fff7ed');
     sh.getRange(fr, 1, 2, head.length).setNumberFormat('0');
     sh.getRange(fr, 1, 3, 1).setWrap(true);
-    if (tot) sh.getRange(t0 + 1 + nData, 1, 1, head.length).setBackground(C.total);
+    if (tot) sh.getRange(t0 + 1 + nData, 1, 1, head.length).setBackground(C.total).setFontWeight('bold');
   }
   sh.getRange(start, 1, Math.max(row - start, 1), lc).setFontFamily(BM.FONT);
   for (var c = 2; c <= 2 + 4 * n; c++) sh.setColumnWidth(c + 1, 95);
