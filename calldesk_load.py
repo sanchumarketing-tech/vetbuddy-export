@@ -355,6 +355,18 @@ having bool_or(coalesce(u, '') ~* '{BLR_RE}')
    and not bool_or(coalesce(u, '') <> '' and u !~* 'unmapped' and u !~* '{BLR_RE}')
 on conflict (phone) do nothing
 """
+# strict: last known visit in Bangalore (old master history in calldesk.phone_unit, loaded from pgAdmin 11 Dec 2026);
+# after the build the last visited clinic replaces UNMAPPED on the list rows
+BLR_BLOCK_SQL2 = """
+insert into calldesk.exclusions (phone, reason, note, added_by)
+select phone, 'other', 'Bangalore customer (last visit at Koramangala / Whitefield)', 'Bangalore block 11-Dec-2026'
+  from calldesk.phone_unit where blr_last or (blr_ever and not tn_ever)
+on conflict (phone) do nothing
+"""
+UNIT_FILL_SQL = """
+update calldesk.queue q set unit = upper(u.last_unit) from calldesk.phone_unit u
+ where q.list_date >= calldesk.today() and u.phone = q.phone and (q.unit is null or q.unit = '' or q.unit ilike '%unmapped%')
+"""
 
 
 def main(argv=None) -> int:
@@ -424,6 +436,10 @@ def main(argv=None) -> int:
                     cur.execute("set local statement_timeout = '5min'")
                     cur.execute(BLR_BLOCK_SQL)
                     log.info("Bangalore numbers newly excluded: %s", cur.rowcount)
+                    cur.execute("select to_regclass('calldesk.phone_unit') is not null")
+                    if cur.fetchone()[0]:
+                        cur.execute(BLR_BLOCK_SQL2)
+                        log.info("Bangalore (last visit) newly excluded: %s", cur.rowcount)
                 conn.commit()
             except Exception as e:  # noqa: BLE001
                 conn.rollback()
@@ -435,6 +451,16 @@ def main(argv=None) -> int:
                 stats = cur.fetchone()[0]
             conn.commit()
             log.info("List for %s: %s", today, json.dumps(stats))
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("select to_regclass('calldesk.phone_unit') is not null")
+                    if cur.fetchone()[0]:
+                        cur.execute(UNIT_FILL_SQL)
+                        log.info("List rows given their last visited clinic: %s", cur.rowcount)
+                conn.commit()
+            except Exception as e:  # noqa: BLE001
+                conn.rollback()
+                log.error("Last visited clinic fill failed: %s", e)
     if failed:
         log.error("Steps that failed (the list was still built from the rest): %s", ", ".join(failed))
         return 2
