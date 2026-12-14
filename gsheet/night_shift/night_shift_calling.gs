@@ -25,7 +25,7 @@
  */
 
 var FAMILY = 'sm-calling-night';
-var REV = '1';
+var REV = '2';
 var TZ = 'Asia/Kolkata';
 var FONT = 'Arial';
 
@@ -43,11 +43,10 @@ var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.RUNO];
 // Live leads / Followup-Callback / Booked leads / Visited customers / Junk leads — the same columns (21–24 are the sheet's own).
 // Visited / Not visited is shown on Booked leads and Visited customers only.
 var W = { DATE: 1, CALLDATE: 2, SRC: 3, CAMP: 4, ADSET: 5, PHONE: 6, CPHONE: 7, NAME: 8, NOTES: 9, COM: 10, DEPT: 11, WA: 12, VISITED: 13, CBD: 14, CBT: 15,
-  F1: 16, TICK: 21, NEXT: 22, ID: 23, STATE: 24, ROW: 25, ALERT: 26 };     // ALERT: shown right after Next call (id/state/row are hidden)
-var WN = 26, BOXES = 5;
+  F1: 16, TICK: 18, NEXT: 19, ID: 20, STATE: 21, ROW: 22, ALERT: 23 };     // ALERT: shown right after Next call (id/state/row are hidden)
+var WN = 23, BOXES = 2;                                                    // night shift: 2 followups (the Leads record keeps room for 5)
 var W_HEADERS = ['Lead date & time', 'Call date', 'Source', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Notes', 'Comments',
-  'Department', 'WhatsApp', 'Visited / Not visited', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2', 'Followup 3',
-  'Followup 4', 'Followup 5', '✔ Done', 'Next call', 'id', 'state', 'row', '⚠ Overdue'];
+  'Department', 'WhatsApp', 'Visited / Not visited', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2', '✔ Done', 'Next call', 'id', 'state', 'row', '⚠ Overdue'];
 var NOSHOW = 'No show';
 // Old leads
 var O = { DATE: 1, LASTCALL: 2, SRC: 3, CAMP: 4, ADSET: 5, PHONE: 6, CPHONE: 7, NAME: 8, VISIT: 9, NOTES: 10, COM: 11, TICK: 12, ID: 13, ROW: 14 };
@@ -335,8 +334,8 @@ function computeLead_(r, cfg, now) {
 /**
  * Booked leads. booked = the visit is still to come · visited = Vetbuddy shows a bill on/after the booked day ·
  * noshow = the booked day passed without a visit (or an RNR / Hang up / Voicemail retry): the next Followup box turns red every
- * followup gap, 5 retries · needcb = Booked again, the new date & time still to pick · closing = another comment (→ Old leads
- * after 2 days) · leaving = 5 retries done (→ Old leads now).
+ * followup gap, 2 retries · needcb = Booked again, the new date & time still to pick · closing = another comment (→ Old leads
+ * after 2 days) · leaving = 2 retries done (→ Old leads now).
  */
 function bookedState_(r, cfg, now, lt) {
   var bd = asDate_(r[L.CBD - 1]), vis = asDate_(r[L.VISIT - 1]);
@@ -704,7 +703,7 @@ function toBooked_(ss, cfg, leads, lr, r, opts) {
 }
 
 /**
- * Booked leads, one row just saved: a retry made → the row goes to its place straight away; 5 retries with no answer → Old
+ * Booked leads, one row just saved: a retry made → the row goes to its place straight away; 2 retries with no answer → Old
  * leads now; Booked again with its new date & time → waits for the visit; any other comment → Old leads after 2 days.
  */
 function settleBooked_(ss, cfg, sh, row, res, now) {
@@ -1308,7 +1307,7 @@ function refreshOldVisits_(ss) {
 /* ========================================================================= */
 
 var LIVE_SUB = 'Night shift 6 PM – 2 AM: Meta leads, Corefactor inbound and Runo inbound calls come in here every 3 minutes (Source column). After 2 AM the rows left here go to Dump. Call → fill the row → tick ✔ Done. Call → fill the row → tick ✔ Done. RNR moves only with WhatsApp = Yes; Callback and Booked only with their date & time (Booked → Booked leads); everything else moves straight away. Red = waiting too long.';
-var BOOK_SUB = 'Booked appointments. Visited / Not visited fills itself from the Vetbuddy upload (the visit date, or No show 2 days after the booked day — the day it was booked if there is no date). No show → the red Followup box every 45 min, 5 tries (5 × RNR → Old leads). Booked again → pick the new date & time: that box turns green, No show stays red, the lead waits till that day + 2 days (no show again → the next boxes). Any other comment → Old leads straight away. Visited → Visited customers after 1 day.';
+var BOOK_SUB = 'Booked appointments. Visited / Not visited fills itself from the Vetbuddy upload (the visit date, or No show 2 days after the booked day — the day it was booked if there is no date). No show → the red Followup box every 45 min, 2 tries (2 × RNR → Old leads). Booked again → pick the new date & time: that box turns green, No show stays red, the lead waits till that day + 2 days (no show again → the next boxes). Any other comment → Old leads straight away. Visited → Visited customers after 1 day.';
 var VISC_SUB = 'Booked leads who visited (Vetbuddy bill on/after the booked day). Untick ✔ to send a row back to Booked leads.';
 var FU_SUB = 'Callbacks whose time has come stay at the top until done. White = not due yet · light red = due now (fill the strong red box) · 🚨 = overdue more than 3 days. Pick the result → the row moves to its place by itself. Booked → pick the date & time (red until picked) → the row goes to Booked leads. Grey = done. Untick ✔ to send a row back.';
 var JUNK_SUB = 'Out of station · No pet · Hindi person · Other. These stay here. Untick ✔ to send a row back.';
@@ -1318,7 +1317,7 @@ function buildWorkTab_(ss, sh, cfg) {
   var tab = tabOf_(sh);
   ensureCols_(sh, WN);
   sh.setTabColor(tab === T.LIVE ? '#cc0000' : tab === T.FU ? '#e69138' : tab === T.BOOK ? '#38761d' : tab === T.VISC ? '#6aa84f' : '#999999');
-  widths_(sh, [118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 86, 86, 86, 56, 104, 40, 40, 40, 210]);
+  widths_(sh, [118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 56, 104, 40, 40, 40, 210]);
   sh.getRange('A1').setValue(TAB_TITLE[tab] || tab).setFontFamily(FONT).setFontSize(15).setFontWeight('bold').setFontColor(COL.navy);
   sh.getRange('A2').setValue(TAB_SUB[tab] || '').setFontFamily(FONT).setFontSize(9).setFontColor(COL.grey);
   topLine_(sh, tab, cfg);
@@ -1591,7 +1590,15 @@ function setUp_(ss, set) {
  * next every-minute run, which also moves leads whose Notes say “wrongly filled” / “out of station” to Junk leads.
  */
 function upgrade_(ss, from) {
-  if (FAMILY === 'sm-calling-night') { try { PropertiesService.getDocumentProperties().setProperty('REBUILD', '1'); } catch (err) { } return; }
+  if (FAMILY === 'sm-calling-night') {
+    // rev 2: 2 followup boxes instead of 5 — the calling tabs are built again (only while no lead has come in yet)
+    var lds = ss.getSheetByName(T.LEADS);
+    if (+from < 2 && (!lds || lds.getLastRow() < 2)) {
+      CALL_TABS.concat([T.DUMP]).forEach(function (n) { var sh = ss.getSheetByName(n); if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh); });
+    }
+    try { PropertiesService.getDocumentProperties().setProperty('REBUILD', '1'); } catch (err) { }
+    return;
+  }
   var cfg = readCfg_(ss), now = new Date();
   if (!(+from >= 8)) {                                                            // rev 8: Notes before Comments (the cells move with their data)
     CALL_TABS.forEach(function (n) {
@@ -1843,12 +1850,12 @@ function buildHelp_(sh) {
     ['2', 'Call → fill the row (Notes, Comments, Department, WhatsApp, Callback / Booked date & time) → tick ✔ Done. The row moves by itself within seconds:'],
     ['', '      Out of station · No pet · Hindi person · Other → Junk leads, No need → Old leads — straight away.'],
     ['', '      RNR → Followup/Callback only when WhatsApp = Yes (WhatsApp = No → it stays on Live leads). Callback → Followup/Callback and Booked → Booked leads only with their date & time. Hang up · Voicemail · Inform later → Followup/Callback straight away.'],
-    ['', '      Booked leads: Visited / Not visited fills itself from the Vetbuddy upload — the visit date, or No show 2 days after the booked day (no date: 2 days after the day it was booked). No show → the red Followup box every 45 minutes, up to 5 tries (5 × RNR → Old leads). Booked again → pick the new date & time: that Followup box turns green, No show stays red and the lead waits till that day + 2 days. Any other comment → Old leads straight away. Visited → Visited customers after 1 day.'],
+    ['', '      Booked leads: Visited / Not visited fills itself from the Vetbuddy upload — the visit date, or No show 2 days after the booked day (no date: 2 days after the day it was booked). No show → the red Followup box every 45 minutes, up to 2 tries (2 × RNR → Old leads). Booked again → pick the new date & time: that Followup box turns green, No show stays red and the lead waits till that day + 2 days. Any other comment → Old leads straight away. Visited → Visited customers after 1 day.'],
     ['', '      Followup/Callback: Booked + its date & time → Booked leads.'],
     ['', '      Booked by another agent (any tab) → Booked leads straight away, no date & time or WhatsApp needed; it waits there for the visit.'],
     ['3', 'Followup/Callback: a callback whose date & time has come goes to the TOP and stays there until it is done. White row = not due yet; light red row = due now — fill the strong red box (RNR / Hang up / Voicemail every 45 minutes in working hours, callbacks at their date & time, Inform later next morning, Booked on the morning of the booked day); 🚨 in “⚠ Overdue” = due more than 3 days ago, call now. Pick the result → the row moves to its place by itself within seconds (after Callback / Booked, once the date & time are typed).'],
     ['4', 'If Callback has no date & time yet, those two cells are red: pick them.'],
-    ['5', 'A followup or callback still to make stays on Followup/Callback however many days pass. Only a finished lead (all 5 followups made, booked, or done) goes to Old leads, a week after it came in.'],
+    ['5', 'A followup or callback still to make stays on Followup/Callback however many days pass. Only a finished lead (both followups made, booked, or done) goes to Old leads, a week after it came in.'],
     ['6', 'Old leads: one row per number, newest first, with the last visit from Vetbuddy (“-” = never visited). Call → pick the comment → tick ✔ Done. Callback / Booked → Followup/Callback (pick the date & time there), junk → Junk leads, anything else stays.'],
     ['7', 'Moved a row by mistake? Untick ✔ on that row in the tab it went to (the same day) — it goes back.'],
     ['', 'Phone number = the number as it came in; Correct number = its last 10 digits (dial this one). A lead whose Notes say “wrongly filled” or “out of station” goes to Junk leads for good.'],
@@ -3115,7 +3122,7 @@ function pendingTidy_(ss) {
 
 /**
  * Every morning (first run after 6 am): a lead a week on Followup/Callback goes to Old leads only when it is finished
- * (all 5 followups made, booked, done) — a followup or callback still to make stays there however many days pass; a lead
+ * (both followups made, booked, done) — a followup or callback still to make stays there however many days pass; a lead
  * a week on Live leads that nobody ticked goes where its comment says (not called → Old leads). Then every tab is written
  * fresh and the summaries brought up to date.
  */
@@ -3805,7 +3812,7 @@ function buildDumpTab_(sh) {
   sh.getRange(HEAD_ROW, 1, 1, heads.length).setValues([heads]).setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff')
     .setBackground(COL.head).setWrap(true).setVerticalAlignment('middle');
   sh.setFrozenRows(HEAD_ROW);
-  widths_(sh, [86, 118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 86, 86, 86, 120]);
+  widths_(sh, [86, 118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 120]);
 }
 
 /**
