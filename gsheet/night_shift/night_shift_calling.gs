@@ -22,7 +22,7 @@
  */
 
 var FAMILY = 'sm-calling-night';
-var REV = '3';
+var REV = '4';
 var TZ = 'Asia/Kolkata';
 var FONT = 'Arial';
 
@@ -39,16 +39,16 @@ var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP];
 
 // Live leads / Followup-Callback / Booked leads / Visited customers / Junk leads — the same columns (21–24 are the sheet's own).
 // Visited / Not visited is shown on Booked leads and Visited customers only.
-var W = { DATE: 1, CALLDATE: 2, SRC: 3, CAMP: 4, ADSET: 5, PHONE: 6, CPHONE: 7, NAME: 8, NOTES: 9, COM: 10, DEPT: 11, WA: 12, VISITED: 13, CBD: 14, CBT: 15,
-  F1: 16, TICK: 18, NEXT: 19, ID: 20, STATE: 21, ROW: 22, ALERT: 23 };     // ALERT: shown right after Next call (id/state/row are hidden)
-var WN = 23, BOXES = 2;                                                    // night shift: 2 followups (the Leads record keeps room for 5)
-var W_HEADERS = ['Lead date & time', 'Call date', 'Source', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Notes', 'Comments',
+var W = { DATE: 1, CALLDATE: 2, SRC: 3, CITY: 4, CAMP: 5, ADSET: 6, PHONE: 7, CPHONE: 8, NAME: 9, NOTES: 10, COM: 11, DEPT: 12, WA: 13, VISITED: 14, CBD: 15, CBT: 16,
+  F1: 17, TICK: 19, NEXT: 20, ID: 21, STATE: 22, ROW: 23, ALERT: 24 };     // ALERT: shown right after Next call (id/state/row are hidden)
+var WN = 24, BOXES = 2;                                                    // night shift: 2 followups (the Leads record keeps room for 5)
+var W_HEADERS = ['Lead date & time', 'Call date', 'Source', 'City / unit', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Notes', 'Comments',
   'Department', 'WhatsApp', 'Visited / Not visited', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2', '✔ Done', 'Next call', 'id', 'state', 'row', '⚠ Overdue'];
 var NOSHOW = 'No show';
 // Old leads
-var O = { DATE: 1, LASTCALL: 2, SRC: 3, CAMP: 4, ADSET: 5, PHONE: 6, CPHONE: 7, NAME: 8, VISIT: 9, NOTES: 10, COM: 11, TICK: 12, ID: 13, ROW: 14 };
-var ON = 14;
-var O_HEADERS = ['Lead date', 'Last called on', 'Source', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Last visit',
+var O = { DATE: 1, LASTCALL: 2, SRC: 3, CITY: 4, CAMP: 5, ADSET: 6, PHONE: 7, CPHONE: 8, NAME: 9, VISIT: 10, NOTES: 11, COM: 12, TICK: 13, ID: 14, ROW: 15 };
+var ON = 15;
+var O_HEADERS = ['Lead date', 'Last called on', 'Source', 'City / unit', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Last visit',
   'Notes', 'Comments', '✔ Done', 'id', 'row'];
 var HEAD_ROW = 3, FIRST = 4;
 
@@ -270,6 +270,22 @@ function lastShift_(now, cfg) {
   while (start.getTime() + (cfg.close - cfg.open) * 60000 > now.getTime()) start = new Date(start.getTime() - DAY_MS);
   return { start: start, end: new Date(start.getTime() + (cfg.close - cfg.open) * 60000), key: Utilities.formatDate(start, TZ, 'yyyy-MM-dd') };
 }
+var UNIT_WORDS = [['Anna Nagar', /anna\s*nagar/i], ['Adyar', /adyar/i], ['Velachery', /velach/i], ['Neelangarai', /neela\w*[gk]arai|neelan/i],
+  ['Valasaravakkam', /valasara/i], ['Koramangala', /koramangala|\bkora\b/i], ['Whitefield', /whitefield/i], ['Coimbatore', /coimbatore|covai|\bcbe\b/i],
+  ['Madurai', /madurai|\bmdu\b/i], ['Tiruppur', /tiruppur|tirupur/i], ['Mettupalayam', /mettupalayam/i], ['Trichy', /trichy|tiruchi/i], ['Salem', /salem/i],
+  ['Chengalpattu', /chengalpattu/i], ['Kancheepuram', /kanchee?puram/i], ['Bangalore', /bangalore|bengaluru/i], ['Chennai', /chennai/i]];
+/** City / unit of a lead: a unit or city named in the ad set (then ad, campaign, tab), else the ad set's city part (“LC | Camp | City | date”). */
+function cityFromText_(list) {
+  for (var i = 0; i < list.length; i++) {
+    var t = clean_(list[i]);
+    if (!t) continue;
+    for (var j = 0; j < UNIT_WORDS.length; j++) if (UNIT_WORDS[j][1].test(t)) return UNIT_WORDS[j][0];
+  }
+  var seg = clean_(list[0]).split('|').map(clean_);
+  if (seg.length >= 3 && seg[2] && !/\d{2}-\d{2}-\d{4}|brand|level/i.test(seg[2])) return seg[2];
+  return '';
+}
+
 /** What the Source column shows for a lead. */
 function srcLabel_(v) {
   var t = clean_(v);
@@ -938,7 +954,7 @@ function hash_(s) {
 /** The row of a lead on Live / Followup / Junk. */
 function workCells_(r, lr, tab) {
   var last = asDate_(r[L.LAST - 1]);
-  var out = [asDate_(r[L.DATE - 1]) || '', last ? dayOnly_(last) : '', srcLabel_(r[L.SOURCE - 1]), r[L.CAMP - 1], r[L.ADSET - 1], r[L.RAW - 1] || r[L.PHONE - 1], r[L.PHONE - 1], r[L.NAME - 1],
+  var out = [asDate_(r[L.DATE - 1]) || '', last ? dayOnly_(last) : '', srcLabel_(r[L.SOURCE - 1]), r[L.CITY - 1], r[L.CAMP - 1], r[L.ADSET - 1], r[L.RAW - 1] || r[L.PHONE - 1], r[L.PHONE - 1], r[L.NAME - 1],
     r[L.NOTES - 1], r[L.COM - 1], r[L.DEPT - 1], r[L.WA - 1], visitedCell_(r, tab), asDate_(r[L.CBD - 1]) || '',
     r[L.CBT - 1] instanceof Date ? Utilities.formatDate(r[L.CBT - 1], TZ, 'h:mm a') : r[L.CBT - 1]];
   for (var k = 0; k < BOXES; k++) out.push(r[L.F1 - 1 + k]);
@@ -955,7 +971,7 @@ function alertFormula_() {
 /** The row of a lead on Old leads. */
 function oldCells_(r, lr, ticked) {
   var d = asDate_(r[L.DATE - 1]), lc = asDate_(r[L.LAST - 1]), vis = asDate_(r[L.VISIT - 1]), la = latestAll_(r);
-  return [d ? dayOnly_(d) : '', lc ? dayOnly_(lc) : '-', srcLabel_(r[L.SOURCE - 1]), r[L.CAMP - 1], r[L.ADSET - 1], r[L.RAW - 1] || r[L.PHONE - 1], r[L.PHONE - 1], r[L.NAME - 1],
+  return [d ? dayOnly_(d) : '', lc ? dayOnly_(lc) : '-', srcLabel_(r[L.SOURCE - 1]), r[L.CITY - 1], r[L.CAMP - 1], r[L.ADSET - 1], r[L.RAW - 1] || r[L.PHONE - 1], r[L.PHONE - 1], r[L.NAME - 1],
     vis ? dayOnly_(vis) : '-', r[L.NOTES - 1], la ? la.res : '', !!ticked, r[L.ID - 1], lr];
 }
 
@@ -1311,7 +1327,7 @@ function buildWorkTab_(ss, sh, cfg) {
   var tab = tabOf_(sh);
   ensureCols_(sh, WN);
   sh.setTabColor(tab === T.LIVE ? '#cc0000' : tab === T.FU ? '#e69138' : tab === T.BOOK ? '#38761d' : tab === T.VISC ? '#6aa84f' : '#999999');
-  widths_(sh, [118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 56, 104, 40, 40, 40, 210]);
+  widths_(sh, [118, 74, 118, 104, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 56, 104, 40, 40, 40, 210]);
   sh.getRange('A1').setValue(TAB_TITLE[tab] || tab).setFontFamily(FONT).setFontSize(15).setFontWeight('bold').setFontColor(COL.navy);
   sh.getRange('A2').setValue(TAB_SUB[tab] || '').setFontFamily(FONT).setFontSize(9).setFontColor(COL.grey);
   topLine_(sh, tab, cfg);
@@ -1363,7 +1379,7 @@ function oldTopLine_(sh) {
 function buildOldTab_(ss, sh, cfg) {
   ensureCols_(sh, ON);
   sh.setTabColor('#6d9eeb');
-  widths_(sh, [86, 96, 118, 170, 170, 110, 94, 120, 86, 220, 110, 64, 40, 40]);
+  widths_(sh, [86, 96, 118, 104, 170, 170, 110, 94, 120, 86, 220, 110, 64, 40, 40]);
   sh.getRange('A1').setValue('♻ Old leads').setFontFamily(FONT).setFontSize(15).setFontWeight('bold').setFontColor(COL.navy);
   sh.getRange('A2').setValue(OLD_SUB).setFontFamily(FONT).setFontSize(9).setFontColor(COL.grey);
   oldTopLine_(sh);
@@ -1589,6 +1605,28 @@ function upgrade_(ss, from) {
     if (+from < 3 && (!lds || lds.getLastRow() < 2)) {
       var ro = ss.getSheetByName('Runo inbound (formula)'); if (ro) ss.deleteSheet(ro);
       CALL_TABS.concat([T.DUMP]).forEach(function (n) { var sh = ss.getSheetByName(n); if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh); });
+    }
+    if (+from < 4) {                                                             // rev 4: City / unit column after Source
+      CALL_TABS.forEach(function (n) {
+        var sh = ss.getSheetByName(n), col = n === T.OLD ? O.CITY : W.CITY;
+        if (!sh || clean_(sh.getRange(HEAD_ROW, col).getValue()) === 'City / unit') return;
+        sh.insertColumnBefore(col);
+        sh.getRange(HEAD_ROW, col).setValue('City / unit');
+        sh.setColumnWidth(col, 104);
+      });
+      var dp = ss.getSheetByName(T.DUMP);
+      if (dp && clean_(dp.getRange(HEAD_ROW, W.CITY + 1).getValue()) !== 'City / unit') {
+        dp.insertColumnBefore(W.CITY + 1); dp.getRange(HEAD_ROW, W.CITY + 1).setValue('City / unit'); dp.setColumnWidth(W.CITY + 1, 104);
+      }
+      if (lds && lds.getLastRow() >= 2) {
+        var n2 = lds.getLastRow() - 1, cv = lds.getRange(2, L.CITY, n2, 1).getValues(), av = lds.getRange(2, L.ADSET, n2, 1).getValues(),
+          kv = lds.getRange(2, L.CAMP, n2, 1).getValues();
+        for (var q = 0; q < n2; q++) {
+          var nc = cityFromText_([av[q][0], kv[q][0]]);
+          if (nc && !/corefactor|runo/i.test(String(kv[q][0]))) cv[q][0] = nc;
+        }
+        lds.getRange(2, L.CITY, n2, 1).setValues(cv);
+      }
     }
     try { PropertiesService.getDocumentProperties().setProperty('REBUILD', '1'); } catch (err) { }
     return;
@@ -2132,7 +2170,7 @@ function crmRows_(rows, c, tabName, cfg, from, out, until, anyCity) {
     var x = newLead_();
     x[L.ID - 1] = g(row, c.id) ? 'meta:' + g(row, c.id) : 'wa:' + p.phone + ':' + Utilities.formatDate(t, TZ, 'yyyyMMddHHmm');
     x[L.DATE - 1] = t;
-    x[L.CITY - 1] = city;
+    x[L.CITY - 1] = cityFromText_([adset, ad, camp, g(row, c.city), tabName]) || city;
     x[L.CAMP - 1] = camp || adset || tabName;
     x[L.ADSET - 1] = adset;
     x[L.NAME - 1] = name;
@@ -3720,12 +3758,12 @@ function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' 
 /** Tonight's Corefactor and Runo inbound calls → leads (one per number per night; checked against Leads by the caller). */
 function callLeads_(ss, cfg, shift) {
   var out = [], now = new Date(), errs = [];
-  var add = function (src, t, phone, name, details) {
+  var add = function (src, t, phone, name, details, city) {
     var p = normPhone_(phone);
     if (!/^\d{10}$/.test(p.phone) || !t || t < shift.start || t >= shift.end) return;
     var x = newLead_();
     x[L.ID - 1] = (src === SRC.CF ? 'cf:' : 'runo:') + p.phone + ':' + shift.key;
-    x[L.DATE - 1] = t; x[L.CITY - 1] = ''; x[L.CAMP - 1] = src; x[L.ADSET - 1] = details;
+    x[L.DATE - 1] = t; x[L.CITY - 1] = city || ''; x[L.CAMP - 1] = src; x[L.ADSET - 1] = details;
     x[L.NAME - 1] = /^unknown$/i.test(clean_(name)) ? '' : clean_(name);
     x[L.PHONE - 1] = p.phone; x[L.RAW - 1] = p.raw; x[L.SOURCE - 1] = src;
     out.push({ row: x, tab: src, skip: false, call: true });
@@ -3756,7 +3794,8 @@ function callLeads_(ss, cfg, shift) {
         var ans = c.ans >= 0 && /^yes/i.test(clean_(r[c.ans]));
         var ag = (c.agent >= 0 && clean_(r[c.agent])) || (c.anum >= 0 && clean_(r[c.anum]) ? 'agent …' + clean_(r[c.anum]).slice(-4) : '');
         var det = [ans ? 'Answered' : 'Missed / not answered', ag, ans && c.talk >= 0 ? 'talk ' + talkText_(r[c.talk]) : '', c.unit >= 0 ? clean_(r[c.unit]) : ''].filter(Boolean).join(' · ');
-        add(SRC.CF, parseLeadTime_(r[c.t]), r[c.ph], c.name >= 0 ? r[c.name] : '', det);
+        var u = c.unit >= 0 ? clean_(r[c.unit]) : '';
+        add(SRC.CF, parseLeadTime_(r[c.t]), r[c.ph], c.name >= 0 ? r[c.name] : '', det, u ? (cityFromText_([u]) || u) : '');
       });
     });
   } catch (err) { errs.push('Corefactor sheet: ' + String(err && err.message || err)); }
@@ -3771,7 +3810,8 @@ function callLeads_(ss, cfg, shift) {
         rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
           if (rc.ty >= 0 && !/incoming/i.test(clean_(r[rc.ty]))) return;
           var det = [clean_(r[rc.tag]) || 'call', rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '', rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
-          add(SRC.RUNO, parseLeadTime_(r[rc.t]), r[rc.p], rc.n >= 0 ? r[rc.n] : '', det);
+          var ln = rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '';
+          add(SRC.RUNO, parseLeadTime_(r[rc.t]), r[rc.p], rc.n >= 0 ? r[rc.n] : '', det, cityFromText_([ln]) || ln);
         });
       }
     }
@@ -3791,7 +3831,7 @@ function buildDumpTab_(sh) {
   sh.getRange(HEAD_ROW, 1, 1, heads.length).setValues([heads]).setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff')
     .setBackground(COL.head).setWrap(true).setVerticalAlignment('middle');
   sh.setFrozenRows(HEAD_ROW);
-  widths_(sh, [86, 118, 74, 118, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 120]);
+  widths_(sh, [86, 118, 74, 118, 104, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 120]);
 }
 
 /**
