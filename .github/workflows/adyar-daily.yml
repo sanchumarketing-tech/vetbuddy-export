@@ -87,7 +87,7 @@ jobs:
           ADYAR_WA_CHAT: ${{ secrets.ADYAR_WA_CHAT }}
           # 14 Dec 2026: every unit's 2 pictures (Sale Review + Daily Scorecard) go to this group too
           UNITS_WA_CHAT: ${{ vars.UNITS_WA_CHAT || 'Sanchu - The Strategists' }}
-          UNITS_SEND_AT: "09:04"   # scheduled run: Adyar group at 8:00, all-units pictures at 9:04
+          UNITS_SEND_AT: ""   # empty = all-units pictures go right after the Adyar group, at 8:00
         run: |
           args="--date ${{ steps.chk.outputs.day }}"
           [ "${{ inputs.send }}" = "false" ] && args="$args --no-send"
