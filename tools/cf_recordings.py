@@ -113,8 +113,23 @@ def main():
     drive = vs.sp_drive(h, vs.SP_SITE_URL, vs.SP_LIBRARY)
     out = vs.OUTPUT_DIR / "rec"; out.mkdir(parents=True, exist_ok=True)
     index, ok, bad = [], 0, 0
+    import time
+    t_tok = time.time()
+    from urllib.parse import quote
     for i, (d, at, agent, phone, direc, talk, dur, url, disp, cname) in enumerate(rows):
+        if time.time() - t_tok > 1500:          # Graph tokens last ~1 hour - refresh every 25 min
+            h = {"Authorization": f"Bearer {vs.graph_token()}"}; t_tok = time.time()
         try:
+            base_name = f"{at:%H%M}_{str(phone)[-4:]}_{talk}s"
+            done = None
+            for ext0 in (".mp3", ".wav"):
+                path0 = f"{FOLDER}/{d}/{safe(agent)}/{base_name}{ext0}"
+                if requests.get(f"{vs.GRAPH}/drives/{drive['id']}/root:/{quote(path0)}", headers=h, timeout=60).status_code == 200:
+                    done = base_name + ext0
+            if done and not DRY:
+                ok += 1
+                index.append([d, at.strftime("%H:%M"), agent, phone, cname or "", direc, talk, dur, disp or "", f"{d}/{safe(agent)}/{done}", "Downloaded", url])
+                continue
             if not url.startswith("http"):
                 url = os.environ.get("CF_REC_BASE", "https://tw1.teleduce.corefactors.in") + "/" + url.lstrip("/")
             r = sess.get(url, timeout=120, allow_redirects=True)
@@ -143,6 +158,7 @@ def main():
     for r in index:
         ws.append(r)
     p = out / "index.xlsx"; wb.save(p)
+    h = {"Authorization": f"Bearer {vs.graph_token()}"}
     vs.sp_put_file(h, drive["id"], p, f"{FOLDER}/index - {FROM} to {TO}.xlsx")
     print("DONE downloaded", ok, "failed", bad)
 
