@@ -1,7 +1,7 @@
 /**
  * NIGHT SHIFT CALLING — one Google Sheet for the night team (6 PM – 2 AM), built on the SM Calling sheet (14 Dec 2026).
  *
- *   Live leads          every new lead of the night, from three sources, checked every 3 minutes from 6 PM to 2 AM:
+ *   Live leads          every new lead of the night, from three sources, checked every minute in the shift (a sheet is read only when it changed):
  *                         · Meta leads — every campaign in the Meta Leads CRM (Campaign / Adset name as in the CRM)
  *                         · Corefactor inbound calls — the “Corefactor live calls” Google Sheet (Today / Dump tabs)
  *                         · Runo inbound calls — the “RUNO Call Log Live” Google Sheet (Live tab)
@@ -90,7 +90,7 @@ var DEFAULT_CITIES = [[ALL_UNITS, '']];
 var CF_LIVE_ID = '1pLvvTyByi_CCsLFi3VSi5VDHvRtW3T86UzbXFdvdxFI';       // Corefactor live calls (Today / Dump)
 var RUNO_LIVE_ID = '1j9fR1yC0LfF0HumZyMROhnvariuC2Wyn2Lyp0ms8RvA';      // RUNO Call Log Live
 var SRC = { META: 'Meta lead', WA: 'WhatsApp lead', CF: 'Corefactor inbound', RUNO: 'Runo inbound', HAND: 'Added by hand' };
-var EVERY_MIN = 3;                                                      // new leads / calls: every 3 minutes inside the shift
+var EVERY_MIN = 1;                                                      // new leads / calls: every minute inside the shift (a source is read only when its sheet changed)
 var DEFAULT_CRM = 'https://docs.google.com/spreadsheets/d/16gHKURpESLqS_WZ5ilFUNTApo0xC7UdtsM5R7qxXqjk/edit';
 var DEFAULT_CALL_FOLDER = 'https://drive.google.com/drive/folders/1n84qpxkFrIObs6Wsfuj9wTBxYqWdSa3e';
 var UPLOAD_FOLDER_NAME = 'SM Calling uploads';
@@ -1300,7 +1300,7 @@ function refreshOldVisits_(ss) {
 /*  Look of the calling tabs                                                 */
 /* ========================================================================= */
 
-var LIVE_SUB = 'Night shift 6 PM – 2 AM: Meta leads, Corefactor inbound and Runo inbound calls come in here every 3 minutes (Source column). After 2 AM the rows left here go to Dump. Call → fill the row → tick ✔ Done. Call → fill the row → tick ✔ Done. RNR moves only with WhatsApp = Yes; Callback and Booked only with their date & time (Booked → Booked leads); everything else moves straight away. Red = waiting too long.';
+var LIVE_SUB = 'Night shift 6 PM – 2 AM: Meta leads, Corefactor inbound and Runo inbound calls come in here within a minute (Source column). After 2 AM the rows left here go to Dump. Call → fill the row → tick ✔ Done. Call → fill the row → tick ✔ Done. RNR moves only with WhatsApp = Yes; Callback and Booked only with their date & time (Booked → Booked leads); everything else moves straight away. Red = waiting too long.';
 var BOOK_SUB = 'Booked appointments. Visited / Not visited fills itself from the Vetbuddy upload (the visit date, or No show 2 days after the booked day — the day it was booked if there is no date). No show → the red Followup box every 45 min, 2 tries (2 × RNR → Old leads). Booked again → pick the new date & time: that box turns green, No show stays red, the lead waits till that day + 2 days (no show again → the next boxes). Any other comment → Old leads straight away. Visited → Visited customers after 1 day.';
 var VISC_SUB = 'Booked leads who visited (Vetbuddy bill on/after the booked day). Untick ✔ to send a row back to Booked leads.';
 var FU_SUB = 'Callbacks whose time has come stay at the top until done. White = not due yet · light red = due now (fill the strong red box) · 🚨 = overdue more than 3 days. Pick the result → the row moves to its place by itself. Booked → pick the date & time (red until picked) → the row goes to Booked leads. Grey = done. Untick ✔ to send a row back.';
@@ -1897,7 +1897,7 @@ function importNewLeads_(ss, cfg, force, now) {
     names[tabName] = 1;
     if (skipTab_(tabName, cfg)) return;
     var waTab = /whats\s*app/i.test(tabName);
-    if (waOnly && !waTab) return;
+    if (waOnly) return;                                                          // CRM file not changed since the last look: nothing to read
     if (waTab) {                                                                   // WhatsApp tabs: rows come in anywhere / late — read whole, every run
       var wv = tab.getLastRow() ? tab.getDataRange().getValues() : [], wc = crmCols_(wv);
       if (!wc) { memo.t[tabName] = [tab.getLastRow(), 0, -1, 0, 0]; return; }
@@ -3729,8 +3729,17 @@ function callLeads_(ss, cfg, shift) {
   };
   var dayStr = function (d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); };
   var cols = function (head, names) { var h = head.map(function (x) { return clean_(x).toLowerCase(); }), o = {}; Object.keys(names).forEach(function (k) { o[k] = h.indexOf(names[k]); }); return o; };
+  var props0 = PropertiesService.getDocumentProperties();
+  var changed = function (id, key) {                                     // a sheet is read only when Drive says it changed (cheap check)
+    var t = '';
+    try { t = String(DriveApp.getFileById(id).getLastUpdated().getTime()); } catch (err) { return true; }
+    var k = 'STAMP_' + key, before = props0.getProperty(k), shiftKey = props0.getProperty(k + '_SHIFT');
+    if (t && t === before && shiftKey === shift.key) return false;
+    props0.setProperty(k, t); props0.setProperty(k + '_SHIFT', shift.key);
+    return true;
+  };
   // Corefactor: the “Corefactor live calls” sheet — Today (title row 1, headers row 2) and, after midnight, Dump (yesterday, headers row 1)
-  try {
+  if (changed(CF_LIVE_ID, 'CF')) try {
     var cf = SpreadsheetApp.openById(CF_LIVE_ID), tabs = [['Today', 2]];
     if (dayStr(shift.start) !== dayStr(now)) tabs.push(['Dump', 1]);
     tabs.forEach(function (tb) {
@@ -3749,7 +3758,7 @@ function callLeads_(ss, cfg, shift) {
     });
   } catch (err) { errs.push('Corefactor sheet: ' + String(err && err.message || err)); }
   // Runo: the “RUNO Call Log Live” sheet, Live tab (newest rows at the bottom)
-  try {
+  if (changed(RUNO_LIVE_ID, 'RUNO')) try {
     var rs = SpreadsheetApp.openById(RUNO_LIVE_ID).getSheetByName('Live'), rl = rs ? rs.getLastRow() : 0;
     if (rs && rl >= 2) {
       var rw = rs.getLastColumn(), rc = cols(rs.getRange(1, 1, 1, rw).getValues()[0], { p: 'phone', t: 'call start date', ty: 'call type', tag: 'call tag',
