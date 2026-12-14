@@ -90,6 +90,7 @@ var DEFAULT_CITIES = [[ALL_UNITS, '']];
 var CF_LIVE_ID = '1pLvvTyByi_CCsLFi3VSi5VDHvRtW3T86UzbXFdvdxFI';       // Corefactor live calls (Today / Dump)
 var RUNO_LIVE_ID = '1j9fR1yC0LfF0HumZyMROhnvariuC2Wyn2Lyp0ms8RvA';      // RUNO Call Log Live
 var SRC = { META: 'Meta lead', WA: 'WhatsApp lead', CF: 'Corefactor inbound', RUNO: 'Runo inbound', HAND: 'Added by hand' };
+var CALLS_FROM = 22 * 60;                                               // Corefactor / Runo inbound calls only from 10:00 PM
 var EVERY_MIN = 1;                                                      // new leads / calls: every minute inside the shift (a source is read only when its sheet changed)
 var DEFAULT_CRM = 'https://docs.google.com/spreadsheets/d/16gHKURpESLqS_WZ5ilFUNTApo0xC7UdtsM5R7qxXqjk/edit';
 var DEFAULT_CALL_FOLDER = 'https://drive.google.com/drive/folders/1n84qpxkFrIObs6Wsfuj9wTBxYqWdSa3e';
@@ -3758,9 +3759,11 @@ function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' 
 /** Tonight's Corefactor and Runo inbound calls → leads (one per number per night; checked against Leads by the caller). */
 function callLeads_(ss, cfg, shift) {
   var out = [], now = new Date(), errs = [];
+  var callFrom = new Date(dayOnly_(shift.start).getTime() + CALLS_FROM * 60000);   // calls only from 10 PM (Meta leads from the shift start)
+  if (now < callFrom) return out;
   var add = function (src, t, phone, name, details, city) {
     var p = normPhone_(phone);
-    if (!/^\d{10}$/.test(p.phone) || !t || t < shift.start || t >= shift.end) return;
+    if (!/^\d{10}$/.test(p.phone) || !t || t < callFrom || t >= shift.end) return;
     var x = newLead_();
     x[L.ID - 1] = (src === SRC.CF ? 'cf:' : 'runo:') + p.phone + ':' + shift.key;
     x[L.DATE - 1] = t; x[L.CITY - 1] = city || ''; x[L.CAMP - 1] = src; x[L.ADSET - 1] = details;
