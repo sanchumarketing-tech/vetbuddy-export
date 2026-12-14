@@ -90,6 +90,12 @@ def main():
             raw["Agent ending " + d10[-4:]] = names.get(d10)
     con.close()
     rows = [tuple(r[:2]) + ((raw.get(r[2]) or r[2]),) + tuple(r[3:]) for r in rows]
+    keep, cnt = [], {}
+    for r in sorted(rows, key=lambda r: (r[0], r[2], -(r[5] or 0))):   # 10 per agent per day after merging an agent's numbers
+        k = (r[0], r[2]); cnt[k] = cnt.get(k, 0) + 1
+        if cnt[k] <= PER_AGENT:
+            keep.append(r)
+    rows = sorted(keep, key=lambda r: (r[0], r[2], r[1]))
     from collections import Counter
     per = Counter((str(r[0]), r[2]) for r in rows)
     for (d, a), n in sorted(per.items()):
