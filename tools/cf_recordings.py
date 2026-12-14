@@ -58,6 +58,38 @@ def main():
     for r in cur.fetchall():
         print("DAY", r[0], "calls", r[1], "answered", r[2], f"answered >= {MIN_TALK}s", r[3], "with recording link", r[4], "agents", r[5])
     con.close()
+    # agent number -> name from the Corefactor master (Backend Call Log Report.xlsx: "Agent Name", "Agent Number")
+    names = {}
+    try:
+        import zipfile
+        import corefactor_calllogs_export as cf
+        import master_sheet as ms
+        sp = cf.SharePoint.from_env("SP_CALLLOG_SITE_URL", "SP_CALLLOG_LIBRARY")
+        data, _ = sp.download(os.environ.get("SP_CALLLOG_MASTER_PATH", "Sanchu Reports/Backend Call Log Report.xlsx"))
+        z = zipfile.ZipFile(io.BytesIO(data)); part, ss = ms._sheet_part(z), ms.shared_strings(z); cols = None
+        for kind, row in ms.stream_sheet(z, part):
+            if kind != "row":
+                continue
+            if cols is None:
+                hdr = {str(ms.cell_value(row, ms.col_letter(i), ss) or "").strip().lower(): ms.col_letter(i) for i in range(30)}
+                cols = (hdr.get("agent name"), hdr.get("agent number"))
+                continue
+            nm, no = ms.cell_value(row, cols[0], ss), ms.cell_value(row, cols[1], ss)
+            no = re.sub(r"\D", "", re.sub(r"\.0+$", "", str(no or "")))[-10:]
+            if nm and len(no) == 10:
+                names[no] = str(nm).strip()
+        print("agent names from the master:", len(names))
+    except Exception as e:  # noqa: BLE001
+        print("agent names not loaded:", str(e)[:150])
+    raw = {}
+    con = vsql.connect(); cur = con.cursor()
+    cur.execute("""select distinct agent from calldesk.calls where source = 'Corefactor' and call_at::date between %s and %s""", (FROM, TO))
+    for (a,) in cur.fetchall():
+        if a and re.fullmatch(r"\+?[0-9 -]{10,}", a):
+            d10 = re.sub(r"\D", "", a)[-10:]
+            raw["Agent ending " + d10[-4:]] = names.get(d10)
+    con.close()
+    rows = [tuple(r[:2]) + ((raw.get(r[2]) or r[2]),) + tuple(r[3:]) for r in rows]
     from collections import Counter
     per = Counter((str(r[0]), r[2]) for r in rows)
     for (d, a), n in sorted(per.items()):
