@@ -2867,7 +2867,10 @@ function everyMinute(force) {
     var open = +(props.getProperty('OPEN') || 540), close = +(props.getProperty('CLOSE') || 1050);
     var working = close > 1440 ? (mins >= open - 60 || mins <= close - 1440 + 60) : (mins >= open - 60 && mins <= close + 60);
     if (!force) pace_(props, working);
-    if (!force && !working && props.getProperty('PACE') !== '5' && mins % 5 !== 0 && props.getProperty('REV_DONE') === REV) return 'night';   // timer not switched
+    if (!force && !working && props.getProperty('PACE') !== '30' && mins % 30 !== 0 && props.getProperty('REV_DONE') === REV) return 'day';   // timer not switched
+    // Google's daily allowance for a free account is ~90 minutes of automatic runs: in the shift the full run is every 3rd minute
+    // (ticks and picks are saved by the sheet on every edit anyway; the full run only finishes what a busy moment left)
+    if (!force && working && mins % EVERY_MIN !== 0 && !props.getProperty('MISSED_' + T.LIVE) && !props.getProperty('MISSED_' + T.FU)) return 'wait';
     props.setProperty('BEAT', String(now.getTime()));
     ensureSetup_(ss, true);
     if (props.getProperty('REV_DONE') !== REV && clean_(ss.getSheetByName(T.SET).getRange(SC.REV).getValue()) === REV) props.setProperty('REV_DONE', REV);
@@ -3080,7 +3083,7 @@ function bookDueOf_(r, cfg, now) {
 
 /** Every minute in working hours, every 5 minutes at night: the run switches its own timer when the time comes. */
 function pace_(props, working) {
-  var want = working ? '1' : '5';
+  var want = working ? '1' : '30';                                                // night sheet: every minute around the shift, every 30 min in the day
   if (props.getProperty('PACE') === want) return;
   try {
     var old = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'everyMinute'; });
