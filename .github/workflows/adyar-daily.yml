@@ -61,6 +61,8 @@ jobs:
           python-version: "3.12"
       - if: steps.chk.outputs.skip != 'yes'
         run: pip install requests xlrd openpyxl pandas matplotlib playwright "psycopg[binary]"
+      - name: Emoji font for the summary picture
+        run: sudo apt-get install -y -q fonts-noto-color-emoji >/dev/null 2>&1 || true
       - name: Make and send the picture
         id: send
         if: steps.chk.outputs.skip != 'yes'

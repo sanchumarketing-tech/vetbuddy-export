@@ -892,12 +892,90 @@ def build_pages(o, rv, day):
     return [p1, p2]
 
 
-def draw(o, day, path, rv=None):
-    """two 9:16 pictures (540x960 css px at 2x = 1080x1920): Sale Review + Daily Scorecard"""
+CSS3 = """
+.ins{gap:7px}
+.ins .top{flex-shrink:0;padding:10px 16px}.ins .title{font-size:17px}
+.ins .card{padding:7px 12px;flex-shrink:0}
+.ins .card h3{font-size:calc(var(--f) * 1.08);margin-bottom:3px}
+.ln{font-size:var(--f);line-height:1.32;padding:1.5px 0;color:#1f2937}
+.ln.b{padding-left:11px;position:relative}.ln.b:before{content:"";position:absolute;left:1px;top:calc(var(--f) * .55);width:5px;height:5px;border-radius:50%;background:#14b8a6}
+.ln.rk{display:flex;justify-content:space-between;border-top:1px solid #f1f5f9;padding:2.5px 2px}
+.ln.rk.me{background:#fff7ed;color:#c2410c;font-weight:800;border-radius:6px}
+.ln.nt{color:#0f766e;font-weight:600;margin-top:2px}
+.ln.ft{font-size:calc(var(--f) * .85);color:#6b7280;font-style:italic}
+"""
+
+
+def _wa_html(t):
+    t = _esc(t)
+    t = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", t)
+    t = re.sub(r"(?<![\w])_([^_\n]+)_(?![\w])", r"<i>\1</i>", t)
+    return t
+
+
+def build_text_page(text, day):
+    """the WhatsApp summary as a 9:16 picture - every line kept; the font shrinks until it all fits"""
+    lines = text.replace("\r", "").split("\n")
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    title = re.sub(r"^\*|\*$", "", lines.pop(0).strip()) if lines else "Daily insights"
+    secs, cur = [], None
+    for ln in lines:
+        st = ln.strip()
+        if not st:
+            cur = None
+            continue
+        hm = re.fullmatch(r"\*([^*]+)\*", st)
+        if hm and not re.match(r"^\*?(🥇|🥈|🥉|\d+\.)", st):
+            cur = {"h": hm.group(1), "rows": []}
+            secs.append(cur)
+            continue
+        if cur is None:
+            cur = {"h": "", "rows": []}
+            secs.append(cur)
+        cur["rows"].append(st)
+    cards = []
+    for sct in secs:
+        rows = []
+        for st in sct["rows"]:
+            raw = st.strip("*").strip()
+            if re.match(r"^(🥇|🥈|🥉|\d+\.)\s", raw):
+                me = "◀" in raw
+                raw = raw.replace("◀", "").strip()
+                m = re.match(r"^(\S+)\s+(.+?)\s+(₹[\d,.]+[KL]?|[\d,.]+%?)$", raw)
+                body = (f'<span>{_esc(m.group(1))}&nbsp; {_esc(m.group(2))}</span><span>{_esc(m.group(3))}</span>' if m
+                        else f"<span>{_wa_html(raw)}</span>")
+                rows.append(f'<div class="ln rk{" me" if me else ""}">{body}</div>')
+            elif st.startswith("•"):
+                rows.append(f'<div class="ln b">{_wa_html(st.lstrip("•").strip())}</div>')
+            elif st.startswith("→"):
+                rows.append(f'<div class="ln nt">{_wa_html(st)}</div>')
+            elif st.startswith("_") and st.endswith("_"):
+                rows.append(f'<div class="ln ft">{_esc(st.strip("_"))}</div>')
+            else:
+                rows.append(f'<div class="ln">{_wa_html(st)}</div>')
+        h = f"<h3>{_wa_html(sct['h'])}</h3>" if sct["h"] else ""
+        cards.append(f'<div class="card">{h}{"".join(rows)}</div>')
+    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div>'
+           f'<div class="title">Daily Insights</div><div class="date">{_esc(title)}</div></div>')
+    fit = ("<script>(function(){var f=13;var b=document.body;"
+           "function over(){return b.scrollHeight>960||Array.from(b.children).some(function(c){return c.getBoundingClientRect().bottom>952});}"
+           "b.style.setProperty('--f',f+'px');while(over()&&f>6.5){f-=0.25;b.style.setProperty('--f',f+'px');}"
+           "document.title='fit:'+f+(over()?':OVER':'');})();</script>")
+    return ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+            '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">'
+            f'<style>{CSS2 + CSS3}</style></head><body class="ins">{top}{"".join(cards)}{fit}</body></html>')
+
+
+def draw(o, day, path, rv=None, text=None):
+    """9:16 pictures (540x960 css px at 2x = 1080x1920): Sale Review + Daily Scorecard (+ the summary text as a picture)"""
     path = Path(path)
-    outs = [path, path.with_name(path.stem + "_2" + path.suffix)]
+    outs = [path, path.with_name(path.stem + "_2" + path.suffix), path.with_name(path.stem + "_3" + path.suffix)]
     try:
         pages = build_pages(o, rv, day) if rv else [build_page(o, day)]
+        if text:
+            pages = list(pages) + [build_text_page(text, day)]
+            outs = outs[:len(pages) - 1] + [outs[2]]
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             try:
@@ -908,6 +986,11 @@ def draw(o, day, path, rv=None):
             for html, out in zip(pages, outs):
                 pg.set_content(html, wait_until="networkidle", timeout=30000)
                 pg.wait_for_timeout(300)
+                if html.find("Daily Insights") > 0:
+                    pg.evaluate("document.fonts.ready")
+                    pg.set_content(html, wait_until="networkidle", timeout=30000)
+                    pg.wait_for_timeout(500)
+                    log.info("Summary picture: %s", pg.title())
                 pg.screenshot(path=str(out), clip={"x": 0, "y": 0, "width": 540, "height": 960})
             b.close()
         return outs[:len(pages)]
@@ -1198,7 +1281,7 @@ def main():
         rv = review(Pall, day, pd.concat(appts, ignore_index=True) if appts else None)
     except Exception as e:  # noqa: BLE001
         log.warning("Review numbers not worked out: %s", str(e)[:200])
-    pngs = draw(o, day, png, rv)
+    pngs = draw(o, day, png, rv, text)   # 14 Dec 2026: the summary goes as a third picture - no text message
     for f in pngs:
         try:
             vs.sp_put_file(h, drive, f, f"{OUT_FOLDER}/{f.name}")
@@ -1213,9 +1296,10 @@ def main():
             time.sleep(wait)
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
     ok = True
-    for f in pngs:                       # pictures back to back, no caption; the summary text follows
+    for f in pngs:                       # pictures back to back, no caption, no text below (14 Dec 2026)
         ok = wa_send(f, "") and ok
-    ok = wa_text(text) and ok
+    if len(pngs) < 3:                    # summary picture failed - fall back to the text so nothing is lost
+        ok = wa_text(text) and ok
     return 0 if ok else 1
 
 
