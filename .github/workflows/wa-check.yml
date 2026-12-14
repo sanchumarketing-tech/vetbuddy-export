@@ -1,0 +1,21 @@
+name: WhatsApp (Green API) check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests pandas openpyxl
+      - env:
+          GREEN_API_URL: ${{ secrets.GREEN_API_URL }}
+          GREEN_ID_INSTANCE: ${{ secrets.GREEN_ID_INSTANCE }}
+          GREEN_API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
+          ADYAR_WA_CHAT: ${{ secrets.ADYAR_WA_CHAT }}
+        run: python -m tools.wa_check
