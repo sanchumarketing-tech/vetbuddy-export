@@ -28,6 +28,10 @@ on:
       wait_until:
         description: "HH:MM IST - keep checking for yesterday's files until then"
         required: false
+      units_only:
+        description: "Only the all-units pictures to the Strategists group (not the Adyar group)"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -81,10 +85,13 @@ jobs:
           GREEN_API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ADYAR_WA_CHAT: ${{ secrets.ADYAR_WA_CHAT }}
+          # 14 Dec 2026: every unit's 2 pictures (Sale Review + Daily Scorecard) go to this group too
+          UNITS_WA_CHAT: ${{ vars.UNITS_WA_CHAT || 'Sanchu - The Strategists' }}
         run: |
           args="--date ${{ steps.chk.outputs.day }}"
           [ "${{ inputs.send }}" = "false" ] && args="$args --no-send"
           [ -n "${{ inputs.send_at }}" ] && args="$args --send-at ${{ inputs.send_at }}"
+          [ "${{ inputs.units_only }}" = "true" ] && args="$args --units-only"
           [ -n "${{ inputs.wait_until }}" ] && args="$args --wait-until ${{ inputs.wait_until }}"
           python adyar_daily.py $args
           mkdir -p marker && echo "${{ steps.chk.outputs.day }}" > marker/sent.txt

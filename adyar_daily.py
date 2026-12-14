@@ -46,6 +46,15 @@ FOLDERS_VB = ["CRM Upload", "CRM Archive"]
 FOLDERS_GF = ["Gofrugal Upload", "Gofrugal Archive"]
 AP_FOLDER = "Appointment Status Archive"
 OUT_FOLDER = os.environ.get("ADYAR_SP_FOLDER", "Adyar Daily")
+# 14 Dec 2026: the same 2 pictures for every unit, sent to one group (UNITS_WA_CHAT). Names are spelt
+# differently across VetBuddy / Gofrugal / appointments, so each unit is matched by a pattern.
+UNIT_RX = {"Adyar": r"adyar", "Anna Nagar": r"anna\s*nagar", "Velachery": r"velach", "Neelangarai": r"neela\w*[gk]arai|neelan",
+           "Valasaravakkam": r"valasara", "Coimbatore": r"coimbatore|kovai", "Madurai": r"madurai"}
+ALL_UNITS = list(UNIT_RX)
+
+
+def urx():
+    return UNIT_RX.get(UNIT, re.escape(UNIT))
 
 
 # ---------------------------------------------------------------- SharePoint
@@ -136,7 +145,12 @@ def gdoc(n):
 
 def unit_of(s):
     m = re.search(r"Hospital\s*-\s*([A-Za-z ]+?)\s*\(", str(s)) or re.search(r"Sanchu\s+([A-Za-z ]+)", str(s))
-    return m.group(1).strip().title() if m else None
+    if not m:
+        return None
+    for name, rx in UNIT_RX.items():
+        if re.search(rx, m.group(1), re.I):
+            return name
+    return m.group(1).strip().title()
 
 
 def prep(vbx, gfx):
@@ -207,7 +221,7 @@ def unit_blocks(P, day, frm=None):
 def compute(vbx, gfx, apx, seen, day, P=None):
     P = P or prep(vbx, gfx)
     v_all, gs_all, gr_all = P
-    um = lambda df: df["unit"].str.contains(UNIT, case=False, na=False)
+    um = lambda df: df["unit"].str.contains(urx(), case=False, na=False, regex=True)
     v, gs, gr = v_all[um(v_all)], gs_all[um(gs_all)], gr_all[um(gr_all)]
     c = v[~v["vow"]]
 
@@ -260,7 +274,7 @@ def compute(vbx, gfx, apx, seen, day, P=None):
     out["appts"] = None
     if apx is not None:
         a = pd.read_excel(io.BytesIO(apx))
-        a = a[a["Clinic"].astype(str).str.contains(UNIT, case=False, na=False)]
+        a = a[a["Clinic"].astype(str).str.contains(urx(), case=False, na=False, regex=True)]
         st = a["Status"].astype(str).str.lower()
         comp = st.str.contains("complet|check ?out").sum()
         ns = st.str.contains("no ?show").sum()
@@ -301,7 +315,7 @@ def draw_mpl(o, day, path):
     ink, muted, accent, panel = "#1f2937", "#6b7280", "#0f766e", "#f3f4f6"
     Y = H * 10 - 6
 
-    ax.text(4, Y, f"Sanchu Adyar – Daily Report", fontsize=17, weight="bold", color=ink, va="top")
+    ax.text(4, Y, f"Sanchu {UNIT} – Daily Report", fontsize=17, weight="bold", color=ink, va="top")
     ax.text(4, Y - 5.5, day.strftime("%A, %d %b %Y") + "  (yesterday)", fontsize=10.5, color=muted, va="top")
     Y -= 12
 
@@ -337,7 +351,7 @@ def draw_mpl(o, day, path):
                   ("Gofrugal", inr(d["gofrugal"]), f"MTD {inr(m['gofrugal'])}"),
                   ("Avg bill", inr(d["abv"]), f"MTD {inr(m['abv'])}")])
     a = o["appts"]
-    Y = head(Y, "Appointments (Adyar, that day)")
+    Y = head(Y, f"Appointments ({UNIT}, that day)")
     if a:
         pct = lambda x: f"{round(100 * x / a['total'])}%" if a["total"] else ""
         Y = tiles(Y, [("Appointments", str(a["total"]), ""), ("Completed", str(a["completed"]), pct(a["completed"])),
@@ -478,7 +492,7 @@ def build_page(o, day):
     vb, gf = max(d["vetbuddy"], 0), max(d["gofrugal"], 0)
     tot = (vb + gf) or 1
 
-    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div>'
+    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · {UNIT.upper()}</div>'
            f'<div class="title">Yesterday\'s Report</div><div class="date">{day.strftime("%A, %d %B %Y")}</div>'
            f'<div class="hero"><div><div class="l">Total sales</div><div class="v">{inr(d["total"])}</div></div>'
            f'<div style="text-align:right"><div class="l">Invoices</div><div style="font-size:20px;font-weight:800">{d["invoices"]}</div></div></div>'
@@ -557,7 +571,7 @@ def build_page(o, day):
 
 # ---------------------------------------------------------------- 2-picture review (10 Dec 2026)
 # Monthly revenue target per month (VetBuddy + Gofrugal, before GST). Change here when the target changes.
-TARGETS = {"2026-12": 2700000}
+TARGETS = {"Adyar": {"2026-12": 2700000}}   # per unit; a unit not listed shows no target
 NIGHT_RE = r"(?i)night"
 CONSULT_RE = r"(?i)^(?:consultation|review|doctor review|free consultation|night service consultation)"
 
@@ -635,14 +649,14 @@ def conversions(Pall, appts, day):
     if appts is None or not len(appts):
         return None
     v = Pall[0]
-    v = v[v["unit"].str.contains(UNIT, case=False, na=False) & ~v["vow"]]
+    v = v[v["unit"].str.contains(urx(), case=False, na=False, regex=True) & ~v["vow"]]
     t = v["Services and Goods"].fillna("").str.lower()
     v = v.assign(pn=v["Patient"].fillna("").astype(str).str.strip().str.lower(),
                  cat=np.where(v["k"] == "vacc", "Vaccine", np.where(v["k"] == "groom", "Grooming",
                      np.where((v["k"] == "clin") & ~t.str.contains("registration|consent|declaration form|prescription rx"), "Clinical", ""))))
     billed = v[v["cat"] != ""].groupby(["day", "pn"])["cat"].agg(set)
     a = appts.copy()
-    a = a[a["Clinic"].astype(str).str.contains(UNIT, case=False) & a["Status"].astype(str).str.contains("(?i)complet|check ?out")]
+    a = a[a["Clinic"].astype(str).str.contains(urx(), case=False, na=False, regex=True) & a["Status"].astype(str).str.contains("(?i)complet|check ?out")]
     a["pn"] = a["Patient"].astype(str).str.replace(r"\s*\(\d+\).*$", "", regex=True).str.strip().str.lower()
     a["day"] = a["Appointment Time"].map(lambda x: appt_date(str(x)))
     a["book"] = None
@@ -662,7 +676,7 @@ def conversions(Pall, appts, day):
 
 def review(Pall, day, appts=None):
     v, gs, gr = Pall
-    um = lambda df: df["unit"].str.contains(UNIT, case=False, na=False)
+    um = lambda df: df["unit"].str.contains(urx(), case=False, na=False, regex=True)
     v, gs, gr = v[um(v) & ~v["vow"]], gs[um(gs)], gr[um(gr)]
     t = v["Services and Goods"].fillna("").astype(str).str.strip()
     v = v.assign(t=t, q=pd.to_numeric(v["Qty"], errors="coerce").fillna(1))
@@ -692,7 +706,7 @@ def review(Pall, day, appts=None):
     lrev, lwalk = period(lfirst, lday)
     import calendar
     dim = calendar.monthrange(day.year, day.month)[1]
-    tgt = TARGETS.get(day.strftime("%Y-%m"))
+    tgt = TARGETS.get(UNIT, {}).get(day.strftime("%Y-%m"))
     mtd = dict(rev=rev, lrev=lrev, ads=rev / day.day, lads=lrev / lday.day if lday.day else 0, walk=walk, lwalk=lwalk,
                first=first, lfirst=lfirst, lday=lday, target=tgt, ads_target=(tgt / dim) if tgt else None,
                req_ads=((tgt - rev) / (dim - day.day)) if tgt and dim > day.day else None, rem_days=dim - day.day)
@@ -774,7 +788,7 @@ def build_pages(o, rv, day):
     tot = (vb + gf) or 1
     num = lambda x: "–" if x is None else f"{x:,}" if isinstance(x, int) else str(x)
     rs = lambda x: "–" if x is None else inr(x)
-    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div>'
+    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · {UNIT.upper()}</div>'
            f'<div class="title">{{title}}</div><div class="date">{day.strftime("%A, %d %B %Y")}</div>{{extra}}</div>')
     hero = (f'<div class="hero"><div><div class="l">Total sales (before GST)</div><div class="v">{inr(d["total"])}</div></div>'
             f'<div style="text-align:right"><div class="l">Invoices</div><div style="font-size:20px;font-weight:800">{d["invoices"]}</div></div></div>'
@@ -884,7 +898,7 @@ def build_pages(o, rv, day):
         conv_card = f'<div class="card"><h3>Appointment cross-conversion <span>completed bookings that also took another service</span></h3><table class="tb" style="font-size:10.5px">{hdr}{body}</table></div>'
     else:
         conv_card = ""
-    top2 = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div><div class="row sb">'
+    top2 = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · {UNIT.upper()}</div><div class="row sb">'
             f'<div class="title">Daily Review Scorecard</div><div class="date" style="text-align:right">{day.strftime("%a, %d %b %Y")}<br>MTD {m["first"].strftime("%d")}–{day.strftime("%d %b")}</div></div></div>')
     p2 = _page2(top2
                 + overall + clin + vacc + groom + conv_card
@@ -956,7 +970,7 @@ def build_text_page(text, day):
                 rows.append(f'<div class="ln">{_wa_html(st)}</div>')
         h = f"<h3>{_wa_html(sct['h'])}</h3>" if sct["h"] else ""
         cards.append(f'<div class="card">{h}{"".join(rows)}</div>')
-    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · ADYAR</div>'
+    top = (f'<div class="top"><div class="brand">SANCHU PET HOSPITAL · {UNIT.upper()}</div>'
            f'<div class="title">Daily Insights</div><div class="date">{_esc(title)}</div></div>')
     fit = ("<script>(function(){var f=13;var b=document.body;"
            "function over(){return b.scrollHeight>960||Array.from(b.children).some(function(c){return c.getBoundingClientRect().bottom>952});}"
@@ -1032,12 +1046,12 @@ def _wa_chat_id(base, inst, tok, chat):
     raise RuntimeError("WhatsApp group not found by that name")
 
 
-def wa_send(png: Path, caption: str):
+def wa_send(png: Path, caption: str, chats_env="ADYAR_WA_CHAT"):
     base = (os.environ.get("GREEN_API_URL") or "https://api.green-api.com").rstrip("/")
     inst, tok = os.environ.get("GREEN_ID_INSTANCE", ""), os.environ.get("GREEN_API_TOKEN", "")
-    chats = [c for c in re.split(r"[;\n]", os.environ.get("ADYAR_WA_CHAT", "")) if c.strip()]
+    chats = [c for c in re.split(r"[;\n]", os.environ.get(chats_env, "")) if c.strip()]
     if not (inst and tok and chats):
-        log.warning("WhatsApp not sent: GREEN_ID_INSTANCE / GREEN_API_TOKEN / ADYAR_WA_CHAT not set")
+        log.warning("WhatsApp not sent: GREEN_ID_INSTANCE / GREEN_API_TOKEN / %s not set", chats_env)
         return False
     ok = True
     for chat in chats:
@@ -1210,6 +1224,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="day (YYYY-MM-DD), default yesterday")
     ap.add_argument("--no-send", action="store_true")
+    ap.add_argument("--units-only", action="store_true", help="only the all-units pictures (UNITS_WA_CHAT), not the Adyar group")
     ap.add_argument("--send-at", default="", help="HH:MM IST - build early, send exactly at this time")
     ap.add_argument("--wait-until", default="", help="HH:MM IST - keep checking for yesterday's files until then")
     a = ap.parse_args()
@@ -1247,7 +1262,8 @@ def main():
         except Exception as e:  # noqa: BLE001
             log.warning("New / returning pets not worked out: %s", str(e)[:200])
     P = prep(get(h, drive, vbi["id"]), get(h, drive, gfi["id"]))
-    o = compute(None, None, get(h, drive, api["id"]) if api else None, seen, day, P=P)
+    apx = get(h, drive, api["id"]) if api else None
+    o = compute(None, None, apx, seen, day, P=P)
     # same days last month, for growth
     lm_to = day.replace(day=1) - dt.timedelta(days=1)
     lm_from = lm_to.replace(day=1)
@@ -1269,7 +1285,7 @@ def main():
              day, d["walkins"], d["pets"], d.get("new_pets"), d["total"], len(o["doctors"]), len(o["groomers"]))
     png = vs.OUTPUT_DIR / f"Adyar_Daily_{day}.png"
     png.parent.mkdir(parents=True, exist_ok=True)
-    rv = None
+    rv, Pall, appts_df = None, P, None
     try:
         Pall = tuple(pd.concat([x, y], ignore_index=True) for x, y in zip(P, Pl)) if Pl is not None else P
         appts = []
@@ -1279,7 +1295,8 @@ def main():
             it_ = names.get(f"VetBuddy_AppointmentStatus_{dd_}.xlsx")
             if it_:
                 appts.append(pd.read_excel(io.BytesIO(get(h, drive, it_["id"]))))
-        rv = review(Pall, day, pd.concat(appts, ignore_index=True) if appts else None)
+        appts_df = pd.concat(appts, ignore_index=True) if appts else None
+        rv = review(Pall, day, appts_df)
     except Exception as e:  # noqa: BLE001
         log.warning("Review numbers not worked out: %s", str(e)[:200])
     pngs = draw(o, day, png, rv, text)   # 14 Dec 2026: the summary goes as a third picture - no text message
@@ -1288,6 +1305,9 @@ def main():
             vs.sp_put_file(h, drive, f, f"{OUT_FOLDER}/{f.name}")
         except Exception as e:  # noqa: BLE001
             log.warning("Copy to SharePoint failed: %s", str(e)[:150])
+    unit_pngs = []
+    if os.environ.get("UNITS_WA_CHAT", "").strip() or a.units_only:
+        unit_pngs = build_all_units(h, drive, P, Pall, apx, appts_df, seen, day)
     if a.no_send:
         return 0
     if a.send_at:
@@ -1297,11 +1317,51 @@ def main():
             time.sleep(wait)
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
     ok = True
-    for f in pngs:                       # pictures back to back, no caption, no text below (14 Dec 2026)
-        ok = wa_send(f, "") and ok
-    if len(pngs) < 3:                    # summary picture failed - fall back to the text so nothing is lost
-        ok = wa_text(text) and ok
+    if not a.units_only:
+        for f in pngs:                       # pictures back to back, no caption, no text below (14 Dec 2026)
+            ok = wa_send(f, "") and ok
+        if len(pngs) < 3:                    # summary picture failed - fall back to the text so nothing is lost
+            ok = wa_text(text) and ok
+    for f in unit_pngs:                  # every unit, 2 pictures each, to UNITS_WA_CHAT
+        ok = wa_send(f, "", "UNITS_WA_CHAT") and ok
     return 0 if ok else 1
+
+
+def build_all_units(h, drive, P, Pall, apx, appts_df, seen, day):
+    """the Sale Review + Daily Scorecard pictures for every unit (no summary picture)"""
+    global UNIT
+    keep, outs = UNIT, []
+    try:
+        for c in re.split(r"[;\n]", os.environ.get("UNITS_WA_CHAT", "")):
+            if c.strip():
+                cid = wa_chat_id((os.environ.get("GREEN_API_URL") or "https://api.green-api.com").rstrip("/"),
+                                 os.environ.get("GREEN_ID_INSTANCE", ""), os.environ.get("GREEN_API_TOKEN", ""), c)
+                log.info("Units group '%s' found (%s)", c.strip(), "group" if cid.endswith("@g.us") else "number")
+    except Exception as e:  # noqa: BLE001
+        log.warning("Units group not found: %s", str(e)[:150])
+    for u in ALL_UNITS:
+        UNIT = u
+        try:
+            o = compute(None, None, apx, seen, day, P=P)
+            if not o["mtd"]["invoices"]:
+                log.info("%s: no bills this month - skipped", u)
+                continue
+            rv = review(Pall, day, appts_df)
+            png = vs.OUTPUT_DIR / "units" / f"{u.replace(' ', '_')}_Daily_{day}.png"
+            png.parent.mkdir(parents=True, exist_ok=True)
+            got = draw(o, day, png, rv, None)
+            d = o["day"]
+            log.info("%s: walk-ins %d, total %.0f, %d pictures", u, d["walkins"], d["total"], len(got))
+            for f in got:
+                try:
+                    vs.sp_put_file(h, drive, f, f"Unit Daily/{f.name}")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Copy to SharePoint failed: %s", str(e)[:150])
+            outs += got
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s: pictures not made (%s)", u, str(e)[:200])
+    UNIT = keep
+    return outs
 
 
 if __name__ == "__main__":
