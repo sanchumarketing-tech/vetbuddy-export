@@ -37,11 +37,16 @@ def main():
          where c.source = 'Corefactor' and c.answered and c.call_at::date between %s and %s
            and coalesce(c.talk_s, c.duration_s) >= %s
          order by c.call_key, abs(extract(epoch from r.st - c.call_at)) nulls last),
-      c as (select (call_at)::date d, call_at, coalesce(nullif(agent,''), 'Unknown') agent, phone, direction,
+      am as (select ci.id, ca.name from calldesk.agent_call_ids ci join calldesk.agents ca on ca.id = ci.agent_id),
+      k2 as (select k.*, coalesce(am.name, case when k.agent ~ '^\\+?[0-9 -]{10,}$' then 'Agent ending ' || right(regexp_replace(k.agent, '\\D', '', 'g'), 4)
+                                               else nullif(k.agent, '') end, 'Unknown') agent_name
+               from k left join am on am.id = (case when k.agent ~ '^\\+?[0-9 -]{10,}$'
+                                                    then right(regexp_replace(k.agent, '\\D', '', 'g'), 10) else lower(trim(k.agent)) end)),
+      c as (select (call_at)::date d, call_at, agent_name agent, phone, direction,
                    coalesce(talk_s, duration_s) talk, duration_s, coalesce(nullif(recording, ''), rec) recording, disposition, customer_name,
-                   row_number() over (partition by (call_at)::date, coalesce(nullif(agent,''),'Unknown')
+                   row_number() over (partition by (call_at)::date, agent_name
                                       order by coalesce(talk_s, duration_s) desc, call_at) rn
-              from k where coalesce(nullif(recording, ''), rec, '') <> '')
+              from k2 where coalesce(nullif(recording, ''), rec, '') <> '')
       select d, call_at, agent, phone, direction, talk, duration_s, recording, disposition, customer_name from c where rn <= %s
       order by d, agent, call_at""", (FROM, TO, FROM, TO, MIN_TALK, PER_AGENT))
     rows = cur.fetchall()
