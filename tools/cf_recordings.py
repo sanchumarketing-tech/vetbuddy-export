@@ -24,15 +24,26 @@ def safe(s):
 def main():
     con = vsql.connect(); cur = con.cursor()
     cur.execute("""
-      with c as (select (call_at)::date d, call_at, coalesce(nullif(agent,''), 'Unknown') agent, phone, direction,
-                        coalesce(talk_s, duration_s) talk, duration_s, recording, disposition, customer_name,
-                        row_number() over (partition by (call_at)::date, coalesce(nullif(agent,''),'Unknown')
-                                           order by coalesce(talk_s, duration_s) desc, call_at) rn
-                   from calldesk.calls
-                  where source = 'Corefactor' and answered and call_at::date between %s and %s
-                    and coalesce(talk_s, duration_s) >= %s and coalesce(recording, '') <> '')
+      with r as (
+        select right(regexp_replace(coalesce(body->>'lead_mobile', ''), '\\D', '', 'g'), 10) ph,
+               left(body->>'start_time', 19)::timestamp st, coalesce(body->>'audio_file_name', '') rec
+          from calldesk.cf_live_raw
+         where kind = 'call' and received_at >= %s::date - 1 and received_at < %s::date + 2
+           and body->>'start_time' ~ '^\\d{4}-\\d{2}-\\d{2}.\\d{2}:\\d{2}:\\d{2}' and coalesce(body->>'audio_file_name', '') <> ''),
+      k as (
+        select distinct on (c.call_key) c.*, r.rec
+          from calldesk.calls c
+          left join r on r.ph = c.phone and r.st between c.call_at - interval '5 seconds' and c.call_at + interval '5 seconds'
+         where c.source = 'Corefactor' and c.answered and c.call_at::date between %s and %s
+           and coalesce(c.talk_s, c.duration_s) >= %s
+         order by c.call_key, abs(extract(epoch from r.st - c.call_at)) nulls last),
+      c as (select (call_at)::date d, call_at, coalesce(nullif(agent,''), 'Unknown') agent, phone, direction,
+                   coalesce(talk_s, duration_s) talk, duration_s, coalesce(nullif(recording, ''), rec) recording, disposition, customer_name,
+                   row_number() over (partition by (call_at)::date, coalesce(nullif(agent,''),'Unknown')
+                                      order by coalesce(talk_s, duration_s) desc, call_at) rn
+              from k where coalesce(nullif(recording, ''), rec, '') <> '')
       select d, call_at, agent, phone, direction, talk, duration_s, recording, disposition, customer_name from c where rn <= %s
-      order by d, agent, call_at""", (FROM, TO, MIN_TALK, PER_AGENT))
+      order by d, agent, call_at""", (FROM, TO, FROM, TO, MIN_TALK, PER_AGENT))
     rows = cur.fetchall()
     cur.execute("""select call_at::date, count(*), count(*) filter (where answered),
                           count(*) filter (where answered and coalesce(talk_s, duration_s) >= %s),
@@ -49,6 +60,8 @@ def main():
     print("TOTAL picked", len(rows))
     if not rows:
         return
+    u0 = rows[0][7]
+    print("LINK shape:", re.sub(r"[0-9]", "9", re.sub(r"(?<=[?&]).*", "...", u0))[:140])
     sess = requests.Session()
     sid = os.environ.get("COREFACTOR_SESSIONID")
     if sid:
@@ -59,6 +72,8 @@ def main():
     index, ok, bad = [], 0, 0
     for i, (d, at, agent, phone, direc, talk, dur, url, disp, cname) in enumerate(rows):
         try:
+            if not url.startswith("http"):
+                url = os.environ.get("CF_REC_BASE", "https://tw1.teleduce.corefactors.in") + "/" + url.lstrip("/")
             r = sess.get(url, timeout=120, allow_redirects=True)
             ctype = r.headers.get("content-type", "")
             if r.status_code != 200 or ("audio" not in ctype and "octet" not in ctype and len(r.content) < 20000):
