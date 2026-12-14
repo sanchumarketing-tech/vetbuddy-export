@@ -3789,8 +3789,11 @@ function callLeads_(ss, cfg, shift) {
 
 /** Hidden tab: Runo calls through a formula (IMPORTRANGE of RUNO Call Log Live, incoming calls only). */
 function buildRunoTab_(sh) {
-  sh.getRange('A1').setValue('Runo incoming calls (formula — keep). First time: click A2 → Allow access.').setFontWeight('bold');
-  sh.getRange('A2').setFormula('=QUERY(IMPORTRANGE("' + RUNO_LIVE_ID + '","Live!A:M"),"select * where Col6 = \'incoming\'",1)');
+  sh.getRange('A1').setValue('Runo incoming calls (formula — keep). First time: click A3 → Allow access.').setFontWeight('bold');
+  sh.getRange('A2:M2').setValues([['Customer Id', 'Crm Interaction Id', 'Name', 'Phone', 'Call Start Date', 'Call Type', 'Call Tag',
+    'Duration (in Sec)', 'Duration', 'Caller Name', 'Status', 'Source', 'Added At']]).setFontWeight('bold');
+  // FILTER, not QUERY: QUERY drops the text dates of a mixed column
+  sh.getRange('A3').setFormula('=FILTER(IMPORTRANGE("' + RUNO_LIVE_ID + '","Live!A2:M"),IMPORTRANGE("' + RUNO_LIVE_ID + '","Live!F2:F")="incoming")');
 }
 
 function buildDumpTab_(sh) {
