@@ -37,7 +37,7 @@ def main():
          where c.source = 'Corefactor' and c.answered and c.call_at::date between %s and %s
            and coalesce(c.talk_s, c.duration_s) >= %s
          order by c.call_key, abs(extract(epoch from r.st - c.call_at)) nulls last),
-      am as (select ci.id, ca.name from calldesk.agent_call_ids ci join calldesk.agents ca on ca.id = ci.agent_id),
+      am as (select distinct on (x.id) x.id, ca.name from calldesk.agents ca, lateral (select case when i ~ '^\\+?[0-9 -]{10,}$' then right(regexp_replace(i, '\\D', '', 'g'), 10) else lower(trim(i)) end id from unnest(ca.call_ids) i) x where ca.deleted_at is null),
       k2 as (select k.*, coalesce(am.name, case when k.agent ~ '^\\+?[0-9 -]{10,}$' then 'Agent ending ' || right(regexp_replace(k.agent, '\\D', '', 'g'), 4)
                                                else nullif(k.agent, '') end, 'Unknown') agent_name
                from k left join am on am.id = (case when k.agent ~ '^\\+?[0-9 -]{10,}$'
