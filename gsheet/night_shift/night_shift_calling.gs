@@ -90,7 +90,7 @@ var DEFAULT_CITIES = [[ALL_UNITS, '']];
 var CF_LIVE_ID = '1pLvvTyByi_CCsLFi3VSi5VDHvRtW3T86UzbXFdvdxFI';       // Corefactor live calls (Today / Dump)
 var RUNO_LIVE_ID = '1j9fR1yC0LfF0HumZyMROhnvariuC2Wyn2Lyp0ms8RvA';      // RUNO Call Log Live
 var SRC = { META: 'Meta lead', WA: 'WhatsApp lead', CF: 'Corefactor inbound', RUNO: 'Runo inbound', HAND: 'Added by hand' };
-var EVERY_MIN = 1;                                                      // new leads / calls: every 2 minutes inside the shift (a source is read only when its sheet changed)
+var EVERY_MIN = 1;                                                      // new leads / calls: every minute inside the shift (a source is read only when its sheet changed)
 var DEFAULT_CRM = 'https://docs.google.com/spreadsheets/d/16gHKURpESLqS_WZ5ilFUNTApo0xC7UdtsM5R7qxXqjk/edit';
 var DEFAULT_CALL_FOLDER = 'https://drive.google.com/drive/folders/1n84qpxkFrIObs6Wsfuj9wTBxYqWdSa3e';
 var UPLOAD_FOLDER_NAME = 'SM Calling uploads';
@@ -1885,14 +1885,15 @@ function importNewLeads_(ss, cfg, force, now) {
   var blockKey = Utilities.formatDate(now, TZ, 'yyyyMMdd') + '-' + Math.floor(+Utilities.formatDate(now, TZ, 'HH') / 3);
   var stamp = '';
   try { stamp = String(DriveApp.getFileById(cfg.crmId).getLastUpdated().getTime()); } catch (err) { }
-  var full = force || props.getProperty('FULL_BLOCK') !== blockKey;          // every tab read in full every 3 hours
+  blockKey = shift.key;                                                          // night sheet: every tab read in full once a shift (at its start)
+  var full = force || props.getProperty('FULL_BLOCK') !== blockKey;
   var waOnly = !full && stamp && stamp === props.getProperty('CRM_STAMP');       // nothing changed: only the WhatsApp tabs are looked at
   var memo = {}, memoBefore = props.getProperty('CRM_TABS2'), blockBefore = props.getProperty('FULL_BLOCK');
   try { memo = JSON.parse(memoBefore || '{}'); } catch (err) { memo = {}; }
   if (memo.crm !== cfg.crmId) memo = { crm: cfg.crmId, t: {} };
   var from = shift.start, until = shift.end, found = [], names = {}, quarter = now.getTime() - +(memo.hq || 0) >= 14 * 60000;
   memo.w = memo.w || {};
-  openCrm_(cfg.crmId).getSheets().forEach(function (tab) {
+  if (!waOnly) openCrm_(cfg.crmId).getSheets().forEach(function (tab) {   // CRM unchanged: not even opened
     var tabName = tab.getName();
     names[tabName] = 1;
     if (skipTab_(tabName, cfg)) return;
@@ -1940,10 +1941,12 @@ function importNewLeads_(ss, cfg, force, now) {
     if (ld >= botFirst) crmRows_(tab.getRange(botFirst, 1, ld - botFirst + 1, width).getValues(), cols, tabName, cfg, from, found, until, 'any');
     memo.t[tabName] = [lr, ld, cols.hr, cols.phone + 1, m[4] || 0];
   });
-  Object.keys(memo.t).forEach(function (k) { if (!names[k]) delete memo.t[k]; });
-  Object.keys(memo.w).forEach(function (k) { if (!names[k]) delete memo.w[k]; });
+  if (!waOnly) {
+    Object.keys(memo.t).forEach(function (k) { if (!names[k]) delete memo.t[k]; });
+    Object.keys(memo.w).forEach(function (k) { if (!names[k]) delete memo.w[k]; });
+  }
   if (quarter && !waOnly) memo.hq = now.getTime();
-  props.setProperty('CRM_TABS2', JSON.stringify(memo));
+  if (!waOnly) props.setProperty('CRM_TABS2', JSON.stringify(memo));
   if (full) props.setProperty('FULL_BLOCK', blockKey);
   var calls = [];
   try { calls = callLeads_(ss, cfg, shift); } catch (err) { console.error(err); props.setProperty('CALLS_ERR', String(err && err.message || err).slice(0, 300)); }
@@ -2935,7 +2938,7 @@ function everyMinute(force) {
     var cu = catchUp_(ss, cfg, now, props);                                       // ticks / picks the busy sheet could not finish
     if (cu) out.push(cu);
     lap_('ticks');
-    if (force || now.getTime() - +(props.getProperty('UP_AT') || 0) >= (working ? 5 : 30) * 60000 - 30000) {
+    if (force || now.getTime() - +(props.getProperty('UP_AT') || 0) >= 60 * 60000 - 30000) {   // night sheet: uploads (Vetbuddy visits) once an hour
       props.setProperty('UP_AT', String(now.getTime()));
       var u = readUploads_(ss, cfg, now, force);
       if (u) out.push(u);
