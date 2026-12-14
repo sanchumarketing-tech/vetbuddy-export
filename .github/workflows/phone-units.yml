@@ -35,4 +35,4 @@ jobs:
           git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
           git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
           git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "encrypted export"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-export
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-export3
