@@ -1,0 +1,38 @@
+name: Corefactor call recordings for QC (to SharePoint)
+
+# Manual. Answered calls with >= MIN_TALK s talk time, PER_AGENT per agent per day, FROM..TO.
+# Files go to <SP_LIBRARY>/Call Recordings - QC/<date>/<agent>/ on SharePoint. Log: counts and agent names only.
+on:
+  workflow_dispatch:
+    inputs:
+      from: {description: "From date (IST)", default: "2026-12-07"}
+      to: {description: "To date (IST)", default: "2026-12-13"}
+      per_agent: {description: "Calls per agent per day", default: "10"}
+      min_talk: {description: "Minimum talk time (seconds)", default: "60"}
+      dry: {description: "1 = only count and test one download", default: "1"}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests openpyxl "psycopg[binary]"
+      - env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          COREFACTOR_SESSIONID: ${{ secrets.COREFACTOR_SESSIONID }}
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_LIBRARY: ${{ vars.SP_LIBRARY || 'Documents' }}
+          OUTPUT_DIR: ${{ runner.temp }}/out
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          PER_AGENT: ${{ inputs.per_agent }}
+          MIN_TALK: ${{ inputs.min_talk }}
+          DRY: ${{ inputs.dry }}
+        run: python -m tools.cf_recordings

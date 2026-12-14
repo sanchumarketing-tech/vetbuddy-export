@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""On demand (14 Dec 2026): Corefactor call recordings for a quality check.
+Answered Corefactor calls with at least MIN_TALK seconds of talk time, FROM..TO (IST dates), PER_AGENT calls per agent
+per day (longest first). Each recording is downloaded and uploaded to SharePoint:
+  <SP_LIBRARY>/<REC_FOLDER>/<date>/<agent>/<HHMM>_<customer last 4 digits>_<talk seconds>s.<ext>
+plus an index.xlsx in REC_FOLDER. DRY=1 only prints counts and tests one download. The log prints counts and agent names only."""
+import datetime as dt, io, os, re, sys
+from pathlib import Path
+import requests
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import vetbuddy_sql as vsql  # noqa: E402
+import vetbuddy_sales_export as vs  # noqa: E402
+
+FROM, TO = os.environ.get("FROM", "2026-12-07"), os.environ.get("TO", "2026-12-13")
+PER_AGENT, MIN_TALK = int(os.environ.get("PER_AGENT", "10")), int(os.environ.get("MIN_TALK", "60"))
+FOLDER = os.environ.get("REC_FOLDER", "Call Recordings - QC")
+DRY = os.environ.get("DRY", "") == "1"
+
+
+def safe(s):
+    return re.sub(r"[^A-Za-z0-9 ._-]", "", str(s or "Unknown")).strip()[:60] or "Unknown"
+
+
+def main():
+    con = vsql.connect(); cur = con.cursor()
+    cur.execute("""
+      with c as (select (call_at)::date d, call_at, coalesce(nullif(agent,''), 'Unknown') agent, phone, direction,
+                        coalesce(talk_s, duration_s) talk, duration_s, recording, disposition, customer_name,
+                        row_number() over (partition by (call_at)::date, coalesce(nullif(agent,''),'Unknown')
+                                           order by coalesce(talk_s, duration_s) desc, call_at) rn
+                   from calldesk.calls
+                  where source = 'Corefactor' and answered and call_at::date between %s and %s
+                    and coalesce(talk_s, duration_s) >= %s and coalesce(recording, '') <> '')
+      select d, call_at, agent, phone, direction, talk, duration_s, recording, disposition, customer_name from c where rn <= %s
+      order by d, agent, call_at""", (FROM, TO, MIN_TALK, PER_AGENT))
+    rows = cur.fetchall()
+    cur.execute("""select call_at::date, count(*), count(*) filter (where answered),
+                          count(*) filter (where answered and coalesce(talk_s, duration_s) >= %s),
+                          count(*) filter (where coalesce(recording,'') <> ''), count(distinct agent)
+                     from calldesk.calls where source = 'Corefactor' and call_at::date between %s and %s group by 1 order by 1""",
+                (MIN_TALK, FROM, TO))
+    for r in cur.fetchall():
+        print("DAY", r[0], "calls", r[1], "answered", r[2], f"answered >= {MIN_TALK}s", r[3], "with recording link", r[4], "agents", r[5])
+    con.close()
+    from collections import Counter
+    per = Counter((str(r[0]), r[2]) for r in rows)
+    for (d, a), n in sorted(per.items()):
+        print("PICK", d, a, n)
+    print("TOTAL picked", len(rows))
+    if not rows:
+        return
+    sess = requests.Session()
+    sid = os.environ.get("COREFACTOR_SESSIONID")
+    if sid:
+        sess.cookies.set("sessionid", sid)
+    h = {"Authorization": f"Bearer {vs.graph_token()}"}
+    drive = vs.sp_drive(h, vs.SP_SITE_URL, vs.SP_LIBRARY)
+    out = vs.OUTPUT_DIR / "rec"; out.mkdir(parents=True, exist_ok=True)
+    index, ok, bad = [], 0, 0
+    for i, (d, at, agent, phone, direc, talk, dur, url, disp, cname) in enumerate(rows):
+        try:
+            r = sess.get(url, timeout=120, allow_redirects=True)
+            ctype = r.headers.get("content-type", "")
+            if r.status_code != 200 or ("audio" not in ctype and "octet" not in ctype and len(r.content) < 20000):
+                raise RuntimeError(f"http {r.status_code} {ctype} {len(r.content)} bytes")
+            ext = ".wav" if "wav" in ctype or url.lower().split("?")[0].endswith(".wav") else ".mp3"
+            name = f"{at:%H%M}_{str(phone)[-4:]}_{talk}s{ext}"
+            if DRY:
+                print("TEST download ok:", ctype, len(r.content) // 1024, "KB"); return
+            f = out / name; f.write_bytes(r.content)
+            vs.sp_put_file(h, drive["id"], f, f"{FOLDER}/{d}/{safe(agent)}/{name}")
+            f.unlink(); ok += 1; status = "Downloaded"
+        except Exception as e:  # noqa: BLE001
+            bad += 1; status = f"Not downloaded: {str(e)[:80]}"
+            if DRY:
+                print("TEST download failed:", status); return
+            name = ""
+        index.append([d, at.strftime("%H:%M"), agent, phone, cname or "", direc, talk, dur, disp or "", f"{d}/{safe(agent)}/{name}" if name else "", status, url])
+        if (i + 1) % 25 == 0:
+            print("progress", i + 1, "of", len(rows), "ok", ok, "failed", bad)
+    import openpyxl
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Recordings"
+    ws.append(["Date", "Time", "Agent", "Customer phone", "Customer name", "In / Out", "Talk time (s)", "Call duration (s)",
+               "Disposition", "File (in this folder)", "Status", "Corefactor link"])
+    for r in index:
+        ws.append(r)
+    p = out / "index.xlsx"; wb.save(p)
+    vs.sp_put_file(h, drive["id"], p, f"{FOLDER}/index - {FROM} to {TO}.xlsx")
+    print("DONE downloaded", ok, "failed", bad)
+
+
+if __name__ == "__main__":
+    main()
