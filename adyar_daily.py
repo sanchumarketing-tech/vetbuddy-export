@@ -1047,7 +1047,8 @@ def wa_send(png: Path, caption: str):
                               data={"chatId": cid, "fileName": png.name, "caption": caption},
                               files={"file": (png.name, f, "image/png")}, timeout=120)
         good = r.status_code == 200 and "idMessage" in r.text
-        log.info("WhatsApp %s: %s", "sent" if good else "FAILED", "group" if cid.endswith("@g.us") else "number")
+        log.info("WhatsApp %s: %s (%s, %s, %d KB) %s", "sent" if good else "FAILED", "group" if cid.endswith("@g.us") else "number",
+                 r.status_code, r.url.split("/waInstance")[0], png.stat().st_size // 1024, r.text[:120])
         ok = ok and good
     return ok
 
