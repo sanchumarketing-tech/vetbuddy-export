@@ -2038,7 +2038,9 @@ function importNewLeads_(ss, cfg, force, now) {
       growRows_(ss, live, row + add.length, cfg);
       live.getRange(row, 1, add.length, WN).setValues(add.map(function (x, i) { return workCells_(x, lr + i, T.LIVE); }));
       live.getRange(row, W.TICK, add.length, 1).insertCheckboxes();
-      props.setProperty('LAST_NEW', '🆕 ' + msg + ' at ' + Utilities.formatDate(now, TZ, 'HH:mm') + ' (from row ' + row + ')');
+      var hm = Utilities.formatDate(now, TZ, 'HH:mm'), nCall = add.filter(function (x) { return x[L.SOURCE - 1] === SRC.CF || x[L.SOURCE - 1] === SRC.RUNO; }).length;
+      if (add.length - nCall) props.setProperty('LAST_NEW', '🆕 ' + (add.length - nCall) + ' new at ' + hm);
+      if (nCall) props.setProperty('LAST_NEW_CALLS', '🆕 ' + nCall + ' new at ' + hm);
     }
     if (stamp) props.setProperty('CRM_STAMP', stamp);
     checked_(ss, now, msg + (full ? ' (all tabs read)' : ''));
@@ -2053,8 +2055,12 @@ function checked_(ss, now, what) {
   var t = Utilities.formatDate(now, TZ, 'HH:mm'), props = PropertiesService.getDocumentProperties();
   ss.getSheetByName(T.SET).getRange(SC.LASTCHECK).setValue('Checked ' + Utilities.formatDate(now, TZ, 'dd-MMM HH:mm') + ' — ' + what);
   var lastNew = props.getProperty('LAST_NEW') || '';
-  ss.getSheetByName(T.LIVE).getRange('P1').setValue('🔄 Meta / Corefactor / Runo checked ' + t + (lastNew ? '   ·   ' + lastNew : ''))
+  ss.getSheetByName(T.LIVE).getRange('P1').setValue('🔄 Meta leads checked ' + t + (lastNew ? '   ·   ' + lastNew : ''))
     .setFontColor(COL.red).setFontWeight('bold').setFontFamily(FONT);
+  var props2 = props, cf = props2.getProperty('CF_AT'), ru = props2.getProperty('RUNO_AT'), lc = props2.getProperty('LAST_NEW_CALLS') || '';
+  var line = props2.getProperty('CALLS_WAIT') === '1' ? '📞 Corefactor / Runo inbound: from ' + timeText_(CALLS_FROM)
+    : '📞 Corefactor checked ' + (cf || '–') + '   ·   Runo checked ' + (ru || '–') + (lc ? '   ·   ' + lc : '');
+  ss.getSheetByName(T.LIVE).getRange('P2').setValue(line).setFontColor('#0b5394').setFontWeight('bold').setFontFamily(FONT);
 }
 
 function skipTab_(name, cfg) { var n = String(name).toLowerCase(); return cfg.skip.some(function (w) { return w && n.indexOf(w) >= 0; }); }
@@ -3760,7 +3766,9 @@ function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' 
 function callLeads_(ss, cfg, shift) {
   var out = [], now = new Date(), errs = [];
   var callFrom = new Date(dayOnly_(shift.start).getTime() + CALLS_FROM * 60000);   // calls only from 10 PM (Meta leads from the shift start)
-  if (now < callFrom) return out;
+  var pp = PropertiesService.getDocumentProperties(), hhmm = Utilities.formatDate(now, TZ, 'HH:mm');
+  if (now < callFrom) { pp.setProperty('CALLS_WAIT', '1'); return out; }
+  pp.deleteProperty('CALLS_WAIT');
   var add = function (src, t, phone, name, details, city) {
     var p = normPhone_(phone);
     if (!/^\d{10}$/.test(p.phone) || !t || t < callFrom || t >= shift.end) return;
@@ -3783,6 +3791,7 @@ function callLeads_(ss, cfg, shift) {
     return true;
   };
   // Corefactor: the “Corefactor live calls” sheet — Today (title row 1, headers row 2) and, after midnight, Dump (yesterday, headers row 1)
+  pp.setProperty('CF_AT', hhmm); pp.setProperty('RUNO_AT', hhmm);
   if (changed(CF_LIVE_ID, 'CF')) try {
     var cf = SpreadsheetApp.openById(CF_LIVE_ID), tabs = [['Today', 2]];
     if (dayStr(shift.start) !== dayStr(now)) tabs.push(['Dump', 1]);
@@ -3871,7 +3880,7 @@ function dumpShift_(ss, cfg, now, force) {
     }
     writeTab_(ss, ss.getSheetByName(T.LIVE), []);
     props.setProperty('DUMP_FOR', key);
-    props.deleteProperty('LAST_NEW');
+    props.deleteProperty('LAST_NEW'); props.deleteProperty('LAST_NEW_CALLS');
     var msg = Utilities.formatDate(now, TZ, 'dd-MMM HH:mm') + ': shift ' + key + ' — ' + rows.length + ' Live leads moved to Dump';
     try { ss.getSheetByName(T.SET).getRange('E21').setValue(msg); } catch (err) { }
     return msg;
