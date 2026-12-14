@@ -32,10 +32,9 @@ def unit_of(s):
 
 
 def norm(p):
-    d = re.sub(r"\D", "", str(p or ""))
-    if d.endswith(".0"):
-        d = d[:-2]
-    d = d[-10:]
+    s = str(p or "").strip()
+    s = re.sub(r"\.0+$", "", s)            # numbers stored as 9876543210.0
+    d = re.sub(r"\D", "", s)[-10:]
     return d if re.fullmatch(r"[6-9]\d{9}", d) else None
 
 

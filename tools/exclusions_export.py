@@ -14,6 +14,10 @@ def main():
                             "union select right(regexp_replace(phone, '\\D', '', 'g'), 10) from calldesk.deceased_marked where phone is not null")]:
         cur.execute(q); ps = sorted({p for (p,) in cur.fetchall() if p})
         print(tag, len(ps)); out.append(tag); out += ps
+    cur.execute("select to_regclass('calldesk.phone_unit') is not null")
+    print("CHECK phone_unit table exists:", cur.fetchone()[0])
+    cur.execute("select note, count(*) from calldesk.exclusions where added_by = 'Bangalore block 11-Dec-2026' group by 1")
+    print("CHECK Bangalore exclusions by note:", cur.fetchall())
     # deceased pets one by one (a parent with one deceased pet still has the others)
     cur.execute("select pet_id from calldesk.deceased_pets union select pet_id from calldesk.deceased_marked")
     ids = sorted({str(x).strip() for (x,) in cur.fetchall() if x}); print("DEADPET", len(ids)); out.append("DEADPET"); out += ids
