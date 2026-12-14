@@ -1322,6 +1322,12 @@ def main():
             ok = wa_send(f, "") and ok
         if len(pngs) < 3:                    # summary picture failed - fall back to the text so nothing is lost
             ok = wa_text(text) and ok
+    uat = os.environ.get("UNITS_SEND_AT", "").strip()
+    if unit_pngs and a.send_at and uat:  # scheduled run: the all-units pictures go at their own time (9:04 AM)
+        wait = (_ist_today_at(uat) - dt.datetime.now(IST)).total_seconds()
+        if wait > 0:
+            log.info("Unit pictures ready - waiting %.0f min to send at %s IST", wait / 60, uat)
+            time.sleep(wait)
     for f in unit_pngs:                  # every unit, 2 pictures each, to UNITS_WA_CHAT
         ok = wa_send(f, "", "UNITS_WA_CHAT") and ok
     return 0 if ok else 1
