@@ -3,9 +3,9 @@
  *
  *   Live leads          every new lead of the night, from three sources, checked every 3 minutes from 6 PM to 2 AM:
  *                         · Meta leads — every campaign in the Meta Leads CRM (Campaign / Adset name as in the CRM)
- *                         · Corefactor inbound calls (Call Desk database; Campaign name = “Corefactor inbound”)
- *                         · Runo inbound calls (hidden tab “Runo inbound (formula)” = IMPORTRANGE of RUNO Call Log Live;
- *                           Campaign name = “Runo inbound”)
+ *                         · Corefactor inbound calls — the “Corefactor live calls” Google Sheet (Today / Dump tabs)
+ *                         · Runo inbound calls — the “RUNO Call Log Live” Google Sheet (Live tab)
+ *                       Campaign name = “Corefactor inbound” / “Runo inbound” for calls.
  *                       Source column = where the lead came from. For calls, Adset name holds the call details
  *                       (status · agent / line · talk time). One row per number per night.
  *                       The agent calls, fills the row, ticks ✔ Done → the row moves on by its comment (same as SM Calling).
@@ -17,15 +17,12 @@
  * OWNER SETUP (once):
  *  1. A new Google Sheet “Night Shift Calling”. Extensions → Apps Script → paste this whole file → Save → reload the sheet:
  *     the tabs build themselves.
- *  2. ⚙ Night Shift (owner) → Set Corefactor token → paste the token from sql/65 / sql/71 (same as the Corefactor live calls
- *     sheet). Run sql/71_night_shift_feed.sql in pgAdmin first.
- *  3. Open the hidden tab “Runo inbound (formula)” once and click “Allow access” on cell A1 (IMPORTRANGE).
- *  4. ⚙ Night Shift (owner) → ① Turn on automatic updates → Allow.
- *  5. Share the file with the night agents as Editor.
+ *  2. ⚙ Night Shift (owner) → ① Turn on automatic updates → Allow.
+ *  3. Share the file with the night agents as Editor.
  */
 
 var FAMILY = 'sm-calling-night';
-var REV = '2';
+var REV = '3';
 var TZ = 'Asia/Kolkata';
 var FONT = 'Arial';
 
@@ -33,12 +30,12 @@ var T = {
   LIVE: 'Live leads', FU: 'Followup/Callback', BOOK: 'Booked leads', VISC: 'Visited customers', JUNK: 'Junk leads', OLD: 'Old leads',
   SUM: 'Summary', QUAL: 'Lead quality',
   HELP: 'How to Use', SET: 'Settings', LEADS: 'Leads', LOG: 'Call Log', VIS: 'Visits', SF: 'Smartflo calls', UP: 'Uploads read',
-  DUMP: 'Dump', RUNO: 'Runo inbound (formula)'
+  DUMP: 'Dump'
 };
-var ORDER = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD, T.DUMP, T.SUM, T.QUAL, T.HELP, T.SET, T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.RUNO];
+var ORDER = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD, T.DUMP, T.SUM, T.QUAL, T.HELP, T.SET, T.LEADS, T.LOG, T.VIS, T.SF, T.UP];
 var WORK_TABS = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK];
 var CALL_TABS = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD];
-var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.RUNO];
+var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP];
 
 // Live leads / Followup-Callback / Booked leads / Visited customers / Junk leads — the same columns (21–24 are the sheet's own).
 // Visited / Not visited is shown on Booked leads and Visited customers only.
@@ -90,9 +87,7 @@ var DEFAULT_COMMENTS = [
 ];
 var ALL_UNITS = 'All units';
 var DEFAULT_CITIES = [[ALL_UNITS, '']];
-var CF_URL = 'https://ykmgbuooksizjqsyfhut.supabase.co';
-var CF_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlrbWdidW9va3Npempxc3lmaHV0Iiwicm9sZSI6ImFub24i' +
-  'LCJpYXQiOjE3OTM3Nzk0MzcsImV4cCI6MjEwOTM1NTQzN30.-mfbJPEfIUIjgTboxviFqqMCHX7ex2Lh95ql-bTcDuQ';   // public anon key (same as the Corefactor live calls sheet)
+var CF_LIVE_ID = '1pLvvTyByi_CCsLFi3VSi5VDHvRtW3T86UzbXFdvdxFI';       // Corefactor live calls (Today / Dump)
 var RUNO_LIVE_ID = '1j9fR1yC0LfF0HumZyMROhnvariuC2Wyn2Lyp0ms8RvA';      // RUNO Call Log Live
 var SRC = { META: 'Meta lead', WA: 'WhatsApp lead', CF: 'Corefactor inbound', RUNO: 'Runo inbound', HAND: 'Added by hand' };
 var EVERY_MIN = 3;                                                      // new leads / calls: every 3 minutes inside the shift
@@ -120,7 +115,6 @@ function onOpen(e) {
   try { ensureSetup_(ss); } catch (err) { console.error(err); }
   SpreadsheetApp.getUi().createMenu('⚙ Night Shift (owner)')
     .addItem('① Turn on automatic updates', 'turnOnAutomatic')
-    .addItem('Set Corefactor token', 'setCfToken')
     .addItem('Check for new leads now', 'checkLeadsNow')
     .addItem('Move Live leads to Dump now (end the shift)', 'dumpNow')
     .addSeparator()
@@ -1545,7 +1539,6 @@ function setUp_(ss, set) {
   WORK_TABS.forEach(function (n) { make(n, function (sh) { buildWorkTab_(ss, sh, cfg); }); });
   make(T.OLD, function (sh) { buildOldTab_(ss, sh, cfg); });
   make(T.DUMP, function (sh) { buildDumpTab_(sh); });
-  make(T.RUNO, function (sh) { buildRunoTab_(sh); sh.hideSheet(); });
   make(T.SUM, function (sh) { buildSummary_(sh); });
   make(T.QUAL, function (sh) { buildQuality_(sh, cfg); });
   make(T.HELP, function (sh) { buildHelp_(sh); });
@@ -1593,7 +1586,8 @@ function upgrade_(ss, from) {
   if (FAMILY === 'sm-calling-night') {
     // rev 2: 2 followup boxes instead of 5 — the calling tabs are built again (only while no lead has come in yet)
     var lds = ss.getSheetByName(T.LEADS);
-    if (+from < 2 && (!lds || lds.getLastRow() < 2)) {
+    if (+from < 3 && (!lds || lds.getLastRow() < 2)) {
+      var ro = ss.getSheetByName('Runo inbound (formula)'); if (ro) ss.deleteSheet(ro);
       CALL_TABS.concat([T.DUMP]).forEach(function (n) { var sh = ss.getSheetByName(n); if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh); });
     }
     try { PropertiesService.getDocumentProperties().setProperty('REBUILD', '1'); } catch (err) { }
@@ -3704,19 +3698,6 @@ function writeReport_(sh, n, total, rows) {
 /*  Night shift: calls as leads, Dump, owner menu                            */
 /* ========================================================================= */
 
-/** OWNER (menu): the Corefactor token (same as the Corefactor live calls sheet / sql/65). */
-function setCfToken() {
-  var ui = SpreadsheetApp.getUi(), p = PropertiesService.getDocumentProperties();
-  var r = ui.prompt('Corefactor token', 'Paste the token shown by sql/65 (or sql/71) in pgAdmin' + (p.getProperty('CF_TOKEN') ? '\n(already set — leave empty to keep it)' : ''), ui.ButtonSet.OK_CANCEL);
-  if (r.getSelectedButton() !== ui.Button.OK) return;
-  var v = r.getResponseText().trim();
-  if (v) p.setProperty('CF_TOKEN', v);
-  try {
-    var now = new Date(), rows = cfInbound_(new Date(now.getTime() - 6 * 3600000), now);
-    ui.alert('Token works — ' + rows.length + ' Corefactor inbound calls in the last 6 hours.');
-  } catch (err) { ui.alert('Did NOT work:\n' + (err && err.message || err)); }
-}
-
 /** OWNER (menu): look for new leads now (inside the shift). */
 function checkLeadsNow() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), cfg = readCfg_(ss), now = new Date();
@@ -3729,20 +3710,6 @@ function checkLeadsNow() {
 function dumpNow() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), cfg = readCfg_(ss);
   ss.toast(dumpShift_(ss, cfg, new Date(), true) || 'Live leads is empty', 'Night Shift', 8);
-}
-
-/** Corefactor inbound calls between two moments (Call Desk database, sql/71). */
-function cfInbound_(from, to) {
-  var tok = PropertiesService.getDocumentProperties().getProperty('CF_TOKEN');
-  if (!tok) throw new Error('Corefactor token not set (menu ⚙ Night Shift → Set Corefactor token)');
-  var f = function (d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'); };
-  var r = UrlFetchApp.fetch(CF_URL + '/rest/v1/rpc/night_cf_inbound', {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { apikey: CF_ANON, Authorization: 'Bearer ' + CF_ANON },
-    payload: JSON.stringify({ p_token: tok, p_from: f(from), p_to: f(to) })
-  });
-  if (r.getResponseCode() !== 200) throw new Error('Corefactor ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
-  return JSON.parse(r.getContentText()).rows || [];
 }
 
 function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + s % 60).slice(-2) + 's' : s + 's'; }
@@ -3760,47 +3727,47 @@ function callLeads_(ss, cfg, shift) {
     x[L.PHONE - 1] = p.phone; x[L.RAW - 1] = p.raw; x[L.SOURCE - 1] = src;
     out.push({ row: x, tab: src, skip: false, call: true });
   };
-  // Corefactor (database)
+  var dayStr = function (d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); };
+  var cols = function (head, names) { var h = head.map(function (x) { return clean_(x).toLowerCase(); }), o = {}; Object.keys(names).forEach(function (k) { o[k] = h.indexOf(names[k]); }); return o; };
+  // Corefactor: the “Corefactor live calls” sheet — Today (title row 1, headers row 2) and, after midnight, Dump (yesterday, headers row 1)
   try {
-    cfInbound_(shift.start, new Date(Math.min(now.getTime() + 60000, shift.end.getTime()))).forEach(function (c) {
-      // [time, phone, name, status, answered, duration, talk, agent, ivr, unit]
-      var t = parseLeadTime_(c[0]);
-      var det = [c[4] === 'Yes' ? 'Answered' : 'Missed / not answered', clean_(c[7]), c[4] === 'Yes' ? 'talk ' + talkText_(c[6]) : '',
-        clean_(c[8]) ? 'IVR ' + clean_(c[8]) : '', clean_(c[9])].filter(Boolean).join(' · ');
-      add(SRC.CF, t, c[1], c[2], det);
+    var cf = SpreadsheetApp.openById(CF_LIVE_ID), tabs = [['Today', 2]];
+    if (dayStr(shift.start) !== dayStr(now)) tabs.push(['Dump', 1]);
+    tabs.forEach(function (tb) {
+      var sh = cf.getSheetByName(tb[0]), last = sh ? sh.getLastRow() : 0;
+      if (!sh || last <= tb[1]) return;
+      var w = sh.getLastColumn(), c = cols(sh.getRange(tb[1], 1, 1, w).getValues()[0], { t: 'call time', dir: 'direction', ph: 'customer phone',
+        name: 'customer (call desk list)', agent: 'call desk agent', anum: 'agent number', unit: 'unit', ans: 'answered', talk: 'talk time (s)' });
+      if (c.t < 0 || c.ph < 0) return;
+      sh.getRange(tb[1] + 1, 1, last - tb[1], w).getValues().forEach(function (r) {
+        if (c.dir >= 0 && !/^in/i.test(clean_(r[c.dir]))) return;
+        var ans = c.ans >= 0 && /^yes/i.test(clean_(r[c.ans]));
+        var ag = (c.agent >= 0 && clean_(r[c.agent])) || (c.anum >= 0 && clean_(r[c.anum]) ? 'agent …' + clean_(r[c.anum]).slice(-4) : '');
+        var det = [ans ? 'Answered' : 'Missed / not answered', ag, ans && c.talk >= 0 ? 'talk ' + talkText_(r[c.talk]) : '', c.unit >= 0 ? clean_(r[c.unit]) : ''].filter(Boolean).join(' · ');
+        add(SRC.CF, parseLeadTime_(r[c.t]), r[c.ph], c.name >= 0 ? r[c.name] : '', det);
+      });
     });
-  } catch (err) { errs.push(String(err && err.message || err)); }
-  // Runo (the IMPORTRANGE formula tab)
+  } catch (err) { errs.push('Corefactor sheet: ' + String(err && err.message || err)); }
+  // Runo: the “RUNO Call Log Live” sheet, Live tab (newest rows at the bottom)
   try {
-    var sh = ss.getSheetByName(T.RUNO), last = sh ? sh.getLastRow() : 0;
-    if (sh && last >= 3) {
-      var head = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return clean_(h).toLowerCase(); });
-      var ix = function (n) { return head.indexOf(n); };
-      var iP = ix('phone'), iT = ix('call start date'), iTy = ix('call type'), iTag = ix('call tag'), iD = ix('duration (in sec)'), iC = ix('caller name'), iN = ix('name');
-      if (iP >= 0 && iT >= 0) {
-        var from = Math.max(3, last - 3000);
-        sh.getRange(from, 1, last - from + 1, head.length).getValues().forEach(function (r) {
-          if (iTy >= 0 && !/incoming/i.test(clean_(r[iTy]))) return;
-          var t = parseLeadTime_(r[iT]);
-          var det = [clean_(r[iTag]) || 'call', clean_(r[iC]).replace(/^Sanchu\s+/i, ''), +r[iD] ? 'talk ' + talkText_(r[iD]) : ''].filter(Boolean).join(' · ');
-          add(SRC.RUNO, t, r[iP], iN >= 0 ? r[iN] : '', det);
+    var rs = SpreadsheetApp.openById(RUNO_LIVE_ID).getSheetByName('Live'), rl = rs ? rs.getLastRow() : 0;
+    if (rs && rl >= 2) {
+      var rw = rs.getLastColumn(), rc = cols(rs.getRange(1, 1, 1, rw).getValues()[0], { p: 'phone', t: 'call start date', ty: 'call type', tag: 'call tag',
+        d: 'duration (in sec)', line: 'caller name', n: 'name' });
+      if (rc.p >= 0 && rc.t >= 0) {
+        var from = Math.max(2, rl - 3000);
+        rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
+          if (rc.ty >= 0 && !/incoming/i.test(clean_(r[rc.ty]))) return;
+          var det = [clean_(r[rc.tag]) || 'call', rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '', rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
+          add(SRC.RUNO, parseLeadTime_(r[rc.t]), r[rc.p], rc.n >= 0 ? r[rc.n] : '', det);
         });
       }
     }
-  } catch (err) { errs.push('Runo: ' + String(err && err.message || err)); }
+  } catch (err) { errs.push('Runo sheet: ' + String(err && err.message || err)); }
   var props = PropertiesService.getDocumentProperties();
   if (errs.length) props.setProperty('CALLS_ERR', errs.join(' | ').slice(0, 300)); else props.deleteProperty('CALLS_ERR');
   try { ss.getSheetByName(T.SET).getRange('E17').setValue(errs.length ? '⚠ Calls: ' + errs.join(' | ').slice(0, 200) : ''); } catch (err) { }
   return out;
-}
-
-/** Hidden tab: Runo calls through a formula (IMPORTRANGE of RUNO Call Log Live, incoming calls only). */
-function buildRunoTab_(sh) {
-  sh.getRange('A1').setValue('Runo incoming calls (formula — keep). First time: click A3 → Allow access.').setFontWeight('bold');
-  sh.getRange('A2:M2').setValues([['Customer Id', 'Crm Interaction Id', 'Name', 'Phone', 'Call Start Date', 'Call Type', 'Call Tag',
-    'Duration (in Sec)', 'Duration', 'Caller Name', 'Status', 'Source', 'Added At']]).setFontWeight('bold');
-  // FILTER, not QUERY: QUERY drops the text dates of a mixed column
-  sh.getRange('A3').setFormula('=FILTER(IMPORTRANGE("' + RUNO_LIVE_ID + '","Live!A2:M"),IMPORTRANGE("' + RUNO_LIVE_ID + '","Live!F2:F")="incoming")');
 }
 
 function buildDumpTab_(sh) {

@@ -49,7 +49,7 @@ function lcRefreshNow() { lcRefresh_(true); SpreadsheetApp.getActive().toast('Li
 function lcTick() {
   var h = Number(Utilities.formatDate(new Date(), LC.TZ, 'H'));
   var p = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), LC.TZ, 'yyyy-MM-dd');
-  if ((h < LC.FIRST_HOUR || h > LC.LAST_HOUR) && p.getProperty('LC_DUMP_FOR') === today) return;
+  if (((h >= 2 && h < LC.FIRST_HOUR) || h > LC.LAST_HOUR) && p.getProperty('LC_DUMP_FOR') === today) return;   // 14 Dec 2026: also 12-2 AM (night shift sheet)
   lcRefresh_(false);
 }
 
