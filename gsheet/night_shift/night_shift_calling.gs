@@ -22,7 +22,7 @@
  */
 
 var FAMILY = 'sm-calling-night';
-var REV = '4';
+var REV = '5';                                                                   // 5: Called tab + Called on Corefactor (15 Dec 2026)
 var TZ = 'Asia/Kolkata';
 var FONT = 'Arial';
 
@@ -30,20 +30,21 @@ var T = {
   LIVE: 'Live leads', FU: 'Followup/Callback', BOOK: 'Booked leads', VISC: 'Visited customers', JUNK: 'Junk leads', OLD: 'Old leads',
   SUM: 'Summary', QUAL: 'Lead quality',
   HELP: 'How to Use', SET: 'Settings', LEADS: 'Leads', LOG: 'Call Log', VIS: 'Visits', SF: 'Smartflo calls', UP: 'Uploads read',
-  DUMP: 'Dump'
+  DUMP: 'Dump',
+  CALLED: 'Called', CFC: 'Corefactor calls'                                     // 15 Dec 2026: leads called on Corefactor → Called
 };
-var ORDER = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD, T.DUMP, T.SUM, T.QUAL, T.HELP, T.SET, T.LEADS, T.LOG, T.VIS, T.SF, T.UP];
-var WORK_TABS = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK];
-var CALL_TABS = [T.LIVE, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD];
-var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP];
+var ORDER = [T.LIVE, T.CALLED, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD, T.DUMP, T.SUM, T.QUAL, T.HELP, T.SET, T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.CFC];
+var WORK_TABS = [T.LIVE, T.CALLED, T.FU, T.BOOK, T.VISC, T.JUNK];
+var CALL_TABS = [T.LIVE, T.CALLED, T.FU, T.BOOK, T.VISC, T.JUNK, T.OLD];
+var HIDDEN_TABS = [T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.CFC];
 
 // Live leads / Followup-Callback / Booked leads / Visited customers / Junk leads — the same columns (21–24 are the sheet's own).
 // Visited / Not visited is shown on Booked leads and Visited customers only.
 var W = { DATE: 1, CALLDATE: 2, SRC: 3, CITY: 4, CAMP: 5, ADSET: 6, PHONE: 7, CPHONE: 8, NAME: 9, NOTES: 10, COM: 11, DEPT: 12, WA: 13, VISITED: 14, CBD: 15, CBT: 16,
-  F1: 17, TICK: 19, NEXT: 20, ID: 21, STATE: 22, ROW: 23, ALERT: 24 };     // ALERT: shown right after Next call (id/state/row are hidden)
-var WN = 24, BOXES = 2;                                                    // night shift: 2 followups (the Leads record keeps room for 5)
+  F1: 17, TICK: 19, NEXT: 20, ID: 21, STATE: 22, ROW: 23, ALERT: 24, CF: 25 };     // ALERT: shown right after Next call (id/state/row are hidden)
+var WN = 25, BOXES = 2;                                                    // night shift: 2 followups (the Leads record keeps room for 5)
 var W_HEADERS = ['Lead date & time', 'Call date', 'Source', 'City / unit', 'Campaign name', 'Adset name / call details', 'Phone number', 'Correct number', 'Client name', 'Notes', 'Comments',
-  'Department', 'WhatsApp', 'Visited / Not visited', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2', '✔ Done', 'Next call', 'id', 'state', 'row', '⚠ Overdue'];
+  'Department', 'WhatsApp', 'Visited / Not visited', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2', '✔ Done', 'Next call', 'id', 'state', 'row', '⚠ Overdue', 'Called on Corefactor'];
 var NOSHOW = 'No show';
 // Old leads
 var O = { DATE: 1, LASTCALL: 2, SRC: 3, CITY: 4, CAMP: 5, ADSET: 6, PHONE: 7, CPHONE: 8, NAME: 9, VISIT: 10, NOTES: 11, COM: 12, TICK: 13, ID: 14, ROW: 15 };
@@ -55,14 +56,14 @@ var HEAD_ROW = 3, FIRST = 4;
 // Leads — one record per lead (hidden)
 var L = { ID: 1, DATE: 2, CITY: 3, CAMP: 4, ADSET: 5, PHONE: 6, NAME: 7, SOURCE: 8, TAB: 9, COM: 10, NOTES: 11, DEPT: 12, WA: 13,
   CBD: 14, CBT: 15, F1: 16, TC: 21, TF1: 22, LAST: 27, NEXT: 28, STATE: 29, VISIT: 30, FROM: 31, MOVED: 32, TIDY: 33, OLDRES: 34,
-  OLDTIME: 35, ROUND: 36, ADDED: 37, WORKED: 38, PREV: 39, RAW: 40 };
-var NL = 40;
+  OLDTIME: 35, ROUND: 36, ADDED: 37, WORKED: 38, PREV: 39, RAW: 40, CFN: 41, CFFIRST: 42, CFLAST: 43, CFANS: 44 };
+var NL = 44;
 var L_HEADERS = ['Lead ID', 'Lead date & time', 'City', 'Campaign name', 'Adset name', 'Phone number', 'Client name', 'Source', 'Tab',
   'Comments', 'Notes', 'Department', 'WhatsApp', 'Callback / Booked date', 'Callback / Booked time', 'Followup 1', 'Followup 2',
   'Followup 3', 'Followup 4', 'Followup 5', 'Comments time', 'Followup 1 time', 'Followup 2 time', 'Followup 3 time',
   'Followup 4 time', 'Followup 5 time', 'Last called', 'Next call', 'State', 'Last visit', 'Came from tab', 'Moved at',
   'Move down after', 'Old leads comment', 'Old leads comment time', 'This round started', 'Added on', 'Worked in this sheet',
-  'Before this round', 'Phone as given'];
+  'Before this round', 'Phone as given', 'Corefactor calls after', 'First Corefactor call', 'Last Corefactor call', 'Corefactor answered'];
 var LOG_HEADERS = ['Time', 'Lead ID', 'Phone number', 'Comment', 'Connected', 'Box', 'Tab', 'Round'];
 var BOX_NAMES = ['Comments', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4', 'Followup 5'];
 
@@ -310,7 +311,7 @@ function computeLead_(r, cfg, now) {
   if (ot && (!last || ot > last)) last = ot;
   if (last) r[L.LAST - 1] = last;
   var tab = r[L.TAB - 1], lt = latest_(r), next = '', state = '';
-  if (tab === T.LIVE) state = lt ? 'called' : 'new';
+  if (isLiveLike_(tab)) state = lt ? 'called' : 'new';
   else if (tab === T.BOOK) { var b = bookedState_(r, cfg, now, lt); state = b.state; next = b.next; }
   else if (tab === T.VISC) state = 'visited';
   else if (tab === T.JUNK) state = 'junk';
@@ -526,8 +527,8 @@ function workEdited_(ss, sh, rng, e) {
     // the ✔ box of one row
     if (nr === 1 && nc === 1 && c0 === W.TICK) {
       var ticked = sh.getRange(r0, W.TICK).getValue() === true;
-      if (tab === T.LIVE && ticked) return tickLive_(ss, cfg, sh, r0, now);
-      if (tab !== T.LIVE && !ticked) return undoMove_(ss, cfg, sh, r0, now);
+      if (isLiveLike_(tab) && ticked) return tickLive_(ss, cfg, sh, r0, now, tab);
+      if (!isLiveLike_(tab) && !ticked) return undoMove_(ss, cfg, sh, r0, now);
       return;
     }
     var edited = {};
@@ -651,18 +652,19 @@ function writeSystemCells_(sh, row, res, tab) {
 }
 
 /** ✔ on Live leads: the row moves to the tab its comment belongs to. */
-function tickLive_(ss, cfg, sh, row, now) {
+function tickLive_(ss, cfg, sh, row, now, tab) {
+  tab = tab || T.LIVE;                                                          // Live leads or Called
   var vals = sh.getRange(row, 1, 1, WN).getValues()[0];
   var leads = ss.getSheetByName(T.LEADS), log = ss.getSheetByName(T.LOG);
   var all = {};
   for (var c = 1; c < W.TICK; c++) all[c] = 1;
-  var res = saveWorkRow_(ss, cfg, leads, log, T.LIVE, vals, all, now);     // anything typed but not saved yet
+  var res = saveWorkRow_(ss, cfg, leads, log, tab, vals, all, now);     // anything typed but not saved yet
   if (!res) { sh.getRange(row, W.TICK).setValue(false); return; }
-  if (res.isNew) writeSystemCells_(sh, row, res, T.LIVE);                       // a row typed by hand: its id first
+  if (res.isNew) writeSystemCells_(sh, row, res, tab);                       // a row typed by hand: its id first
   var go = liveRoute_(res.r, cfg);
   if (!go.to) {
     sh.getRange(row, W.TICK).setValue(false);
-    writeSystemCells_(sh, row, res, T.LIVE);
+    writeSystemCells_(sh, row, res, tab);
     ss.toast(go.why, 'SM Calling', 8);
     return;
   }
@@ -959,8 +961,8 @@ function workCells_(r, lr, tab) {
     r[L.NOTES - 1], r[L.COM - 1], r[L.DEPT - 1], r[L.WA - 1], visitedCell_(r, tab), asDate_(r[L.CBD - 1]) || '',
     r[L.CBT - 1] instanceof Date ? Utilities.formatDate(r[L.CBT - 1], TZ, 'h:mm a') : r[L.CBT - 1]];
   for (var k = 0; k < BOXES; k++) out.push(r[L.F1 - 1 + k]);
-  out.push(tab !== T.LIVE);
-  out.push(asDate_(r[L.NEXT - 1]) || '', r[L.ID - 1], r[L.STATE - 1], lr, tab === T.FU || tab === T.BOOK ? alertFormula_() : '');
+  out.push(!isLiveLike_(tab));
+  out.push(asDate_(r[L.NEXT - 1]) || '', r[L.ID - 1], r[L.STATE - 1], lr, tab === T.FU || tab === T.BOOK ? alertFormula_() : '', cfText_(r));
   return out;
 }
 /** Followup/Callback “⚠ Overdue”: a call still to make whose time passed more than 3 days ago (the same formula on every row). */
@@ -1210,7 +1212,7 @@ function tidyFollowups_(ss, cfg, now) {
 /** Which leads go on which tab, in order. */
 function tabLists_(data, now) {
   var out = {}, rows = data.rows;
-  out[T.LIVE] = []; out[T.FU] = []; out[T.BOOK] = []; out[T.VISC] = []; out[T.JUNK] = []; out[T.OLD] = [];
+  out[T.LIVE] = []; out[T.FU] = []; out[T.BOOK] = []; out[T.VISC] = []; out[T.JUNK] = []; out[T.CALLED] = []; out[T.OLD] = [];
   var busy = {};
   rows.forEach(function (r, i) {
     var tab = r[L.TAB - 1];
@@ -1230,6 +1232,7 @@ function tabLists_(data, now) {
   out[T.OLD] = Object.keys(best).map(function (k) { return best[k]; })
     .sort(function (a, b) { return time_(rows[b][L.DATE - 1]) - time_(rows[a][L.DATE - 1]); });
   out[T.LIVE].sort(function (a, b) { return time_(rows[a][L.DATE - 1]) - time_(rows[b][L.DATE - 1]) || a - b; });
+  out[T.CALLED].sort(function (a, b) { return time_(rows[a][L.DATE - 1]) - time_(rows[b][L.DATE - 1]) || a - b; });
   out[T.JUNK].sort(function (a, b) { return (time_(rows[a][L.MOVED - 1]) || time_(rows[a][L.DATE - 1])) - (time_(rows[b][L.MOVED - 1]) || time_(rows[b][L.DATE - 1])) || a - b; });
   now = now || new Date();
   out[T.FU].sort(function (a, b) {
@@ -1317,26 +1320,28 @@ function refreshOldVisits_(ss) {
 /*  Look of the calling tabs                                                 */
 /* ========================================================================= */
 
-var LIVE_SUB = 'Night shift 6 PM – 2 AM: Meta leads, Corefactor inbound and Runo inbound calls come in here within 2 minutes (Source column). After 2 AM the rows left here go to Dump. Call → fill the row → tick ✔ Done. Call → fill the row → tick ✔ Done. RNR moves only with WhatsApp = Yes; Callback and Booked only with their date & time (Booked → Booked leads); everything else moves straight away. Red = waiting too long.';
+var LIVE_SUB = 'Night shift 6 PM – 9 PM: social media leads (Meta and WhatsApp) come in here within 2 minutes (Source column). After 9 PM the rows left here go to Dump. Call → fill the row → tick ✔ Done. RNR moves only with WhatsApp = Yes; Callback and Booked only with their date & time (Booked → Booked leads); everything else moves straight away. Red = waiting too long. Green = already called on Corefactor: it moves to the Called tab by itself.';
 var BOOK_SUB = 'Booked appointments. Visited / Not visited fills itself from the Vetbuddy upload (the visit date, or No show 2 days after the booked day — the day it was booked if there is no date). No show → the red Followup box every 45 min, 2 tries (2 × RNR → Old leads). Booked again → pick the new date & time: that box turns green, No show stays red, the lead waits till that day + 2 days (no show again → the next boxes). Any other comment → Old leads straight away. Visited → Visited customers after 1 day.';
 var VISC_SUB = 'Booked leads who visited (Vetbuddy bill on/after the booked day). Untick ✔ to send a row back to Booked leads.';
 var FU_SUB = 'Callbacks whose time has come stay at the top until done. White = not due yet · light red = due now (fill the strong red box) · 🚨 = overdue more than 3 days. Pick the result → the row moves to its place by itself. Booked → pick the date & time (red until picked) → the row goes to Booked leads. Grey = done. Untick ✔ to send a row back.';
+var CALLED_SUB = 'Leads somebody already called on Corefactor move here from Live leads by themselves (green = called). Fill the row → tick ✔ Done, same as Live leads: it moves on by its comment.';
 var JUNK_SUB = 'Out of station · No pet · Hindi person · Other. These stay here. Untick ✔ to send a row back.';
 var OLD_SUB = 'One row per number, newest first. Call → pick the comment → tick ✔ Done: Callback / Booked → Followup/Callback, junk → Junk leads, anything else stays here.';
 
 function buildWorkTab_(ss, sh, cfg) {
   var tab = tabOf_(sh);
   ensureCols_(sh, WN);
-  sh.setTabColor(tab === T.LIVE ? '#cc0000' : tab === T.FU ? '#e69138' : tab === T.BOOK ? '#38761d' : tab === T.VISC ? '#6aa84f' : '#999999');
-  widths_(sh, [118, 74, 118, 104, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 56, 104, 40, 40, 40, 210]);
+  sh.setTabColor(tab === T.LIVE ? '#cc0000' : tab === T.FU ? '#e69138' : tab === T.BOOK ? '#38761d' : tab === T.VISC ? '#6aa84f' : tab === T.CALLED ? '#6aa84f' : '#999999');
+  widths_(sh, [118, 74, 118, 104, 150, 170, 110, 94, 110, 170, 100, 92, 74, 104, 96, 92, 86, 86, 56, 104, 40, 40, 40, 210, 210]);
   sh.getRange('A1').setValue(TAB_TITLE[tab] || tab).setFontFamily(FONT).setFontSize(15).setFontWeight('bold').setFontColor(COL.navy);
   sh.getRange('A2').setValue(TAB_SUB[tab] || '').setFontFamily(FONT).setFontSize(9).setFontColor(COL.grey);
   topLine_(sh, tab, cfg);
-  sh.getRange(HEAD_ROW, 1, 1, WN).setValues([W_HEADERS.map(function (h, i) { return i === W.TICK - 1 ? (tab === T.LIVE ? '✔ Done' : '✔') : h; })])
+  sh.getRange(HEAD_ROW, 1, 1, WN).setValues([W_HEADERS.map(function (h, i) { return i === W.TICK - 1 ? (isLiveLike_(tab) ? '✔ Done' : '✔') : h; })])
     .setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff').setBackground(COL.head).setWrap(true).setVerticalAlignment('middle');
   sh.getRange(HEAD_ROW, W.F1, 1, BOXES).setBackground(COL.box);
   sh.getRange(HEAD_ROW, W.TICK).setBackground('#38761d');
   sh.getRange(HEAD_ROW, W.ALERT).setBackground(COL.red);
+  sh.getRange(HEAD_ROW, W.CF).setBackground('#0b5394');
   sh.setRowHeight(HEAD_ROW, 34);
   sh.setFrozenRows(HEAD_ROW);
   sh.setFrozenColumns(W.CPHONE);
@@ -1352,15 +1357,17 @@ function buildWorkTab_(ss, sh, cfg) {
 }
 
 var TAB_TITLE = {}; TAB_TITLE[T.LIVE] = '📞 Live leads'; TAB_TITLE[T.FU] = '🔁 Followup / Callback'; TAB_TITLE[T.BOOK] = '📅 Booked leads';
-TAB_TITLE[T.VISC] = '✅ Visited customers'; TAB_TITLE[T.JUNK] = '🗑 Junk leads';
+TAB_TITLE[T.VISC] = '✅ Visited customers'; TAB_TITLE[T.JUNK] = '🗑 Junk leads'; TAB_TITLE[T.CALLED] = '🟢 Called';
 var TAB_SUB = {}; TAB_SUB[T.LIVE] = LIVE_SUB; TAB_SUB[T.FU] = FU_SUB; TAB_SUB[T.BOOK] = BOOK_SUB; TAB_SUB[T.VISC] = VISC_SUB; TAB_SUB[T.JUNK] = JUNK_SUB;
+TAB_SUB[T.CALLED] = CALLED_SUB;
 
 /** The count line at the top of a calling tab (formulas — they follow the sheet by themselves). */
 function topLine_(sh, tab, cfg) {
   var c = function (n) { return colL_(n) + FIRST + ':' + colL_(n); };
   var top = sh.getRange('H1');
   sh.getRange('G1').clearContent();
-  if (tab === T.LIVE) top.setFormula('="🔴 "&COUNTIFS(' + c(W.CPHONE) + ',"<>",' + c(W.COM) + ',"",' + c(W.DATE) + ',"<="&(NOW()-' + cfg.redNew + '/1440))&" waiting more than ' +
+  if (tab === T.CALLED) top.setFormula('=COUNTIFS(' + c(W.CPHONE) + ',"<>",' + c(W.TICK) + ',FALSE)&" called on Corefactor — fill the row & tick ✔ Done"');
+  else if (tab === T.LIVE) top.setFormula('="🔴 "&COUNTIFS(' + c(W.CPHONE) + ',"<>",' + c(W.COM) + ',"",' + c(W.DATE) + ',"<="&(NOW()-' + cfg.redNew + '/1440))&" waiting more than ' +
     cfg.redNew + ' min   ·   "&COUNTIFS(' + c(W.CPHONE) + ',"<>",' + c(W.COM) + ',"")&" not called yet   ·   "&COUNTIFS(' + c(W.COM) + ',"<>",' + c(W.TICK) + ',FALSE)&" called, not ticked"');
   else if (tab === T.FU) top.setFormula('="🚨 "&COUNTIF(' + c(W.ALERT) + ',"🚨*")&" overdue 3+ days   ·   🔴 "&COUNTIFS(' + c(W.NEXT) + ',"<="&NOW(),' + c(W.NEXT) + ',"<>")&" calls due now   ·   "&COUNTIFS(' + c(W.NEXT) + ',">"&NOW())&" coming up   ·   "&COUNTIF(' +
     c(W.STATE) + ',"booked")&" booked this week"');
@@ -1446,7 +1453,8 @@ function applyColours_(ss, sh, cfg) {
   var badNo = function (c) { return '=AND(' + $(c) + '<>"",NOT(REGEXMATCH(TO_TEXT(' + $(c) + '),"^[6-9][0-9]{9}$")))'; };
   if (tab === T.OLD) rule(badNo(O.CPHONE), [rng(O.CPHONE)], COL.orange, COL.red, true);         // not a 10-digit mobile → check it
   else rule(badNo(W.CPHONE), [rng(W.CPHONE)], COL.orange, COL.red, true);
-  if (tab === T.LIVE) {
+  if (isLiveLike_(tab)) {
+    rule('=AND(' + $(W.CPHONE) + '<>"",REGEXMATCH(' + $(W.CF) + ',"^✔"))', [rng(1, W.TICK - 1)], '#d9ead3', '#274e13');   // called on Corefactor → green row
     rule('=AND(' + $(W.CPHONE) + '<>"",' + $(W.COM) + '="",' + $(W.DATE) + '<>"",' + $(W.DATE) + '<=NOW()-' + cfg.redNew + '/1440)', [rng(1, W.TICK - 1)], COL.redFill, COL.red);
     rule('=AND(' + $(W.COM) + '<>"",' + $(W.TICK) + '=FALSE)', [rng(W.TICK)], COL.orange);
   } else if (tab === T.FU) {
@@ -1480,6 +1488,11 @@ function applyColours_(ss, sh, cfg) {
   } else if (tab === T.OLD) {
     rule('=ISNUMBER(' + $(O.VISIT) + ')', [rng(O.VISIT)], COL.green);
     rule('=' + $(O.TICK) + '=TRUE', [rng(1, O.TICK)], '#e8f0fe');
+  }
+  if (tab !== T.OLD) {                                                                   // Called on Corefactor: red = not called, green = called
+    rule('=REGEXMATCH(' + $(W.CF) + ',"^✖")', [rng(W.CF)], '#f4cccc', COL.red, true);
+    rule('=REGEXMATCH(' + $(W.CF) + '," answered$")', [rng(W.CF)], '#b6d7a8', '#274e13', true);
+    rule('=REGEXMATCH(' + $(W.CF) + ',"^✔")', [rng(W.CF)], '#fff2cc', '#7f6000', true);
   }
   sh.setConditionalFormatRules(rules);
 }
@@ -1534,13 +1547,14 @@ function setUp_(ss, set) {
   try { ss.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.ON_CHANGE_AND_MINUTE); } catch (err) { }
   if (!set) { set = ss.insertSheet(T.SET); buildSettings_(ss, set); }
   var cfg = readCfg_(ss);
-  [T.LEADS, T.LOG, T.VIS, T.SF, T.UP].forEach(function (n) {
+  [T.LEADS, T.LOG, T.VIS, T.SF, T.UP, T.CFC].forEach(function (n) {
     if (ss.getSheetByName(n)) return;
     var sh = ss.insertSheet(n);
     if (n === T.LEADS) headerTab_(sh, L_HEADERS, [2, 21, 22, 23, 24, 25, 26, 27, 28, 32, 33, 35, 37], 6);
     if (n === T.LOG) headerTab_(sh, LOG_HEADERS, [1], 3);
     if (n === T.VIS) headerTab_(sh, ['Phone number', 'Last visit', 'Clinic', 'Client'], [2], 1);
     if (n === T.SF) headerTab_(sh, ['Phone number', 'Call time', 'Smartflo status', 'Connected', 'Talk time (s)', 'Agent', 'key'], [2], 1);
+    if (n === T.CFC) headerTab_(sh, ['Phone number', 'Call time', 'Direction', 'Call status', 'Answered', 'Talk time (s)', 'Agent number', 'key'], [2], 1);
     if (n === T.UP) headerTab_(sh, ['Read at', 'File', 'Folder', 'What it was', 'Result', 'File id'], [1], 0);
     sh.hideSheet();
   });
@@ -1629,6 +1643,7 @@ function upgrade_(ss, from) {
         lds.getRange(2, L.CITY, n2, 1).setValues(cv);
       }
     }
+    if (+from < 5) { upgradeCalled_(ss); var hp5 = ss.getSheetByName(T.HELP); if (hp5) ss.deleteSheet(hp5); }   // rev 5: Called tab + Called on Corefactor
     try { PropertiesService.getDocumentProperties().setProperty('REBUILD', '1'); } catch (err) { }
     return;
   }
@@ -1839,7 +1854,7 @@ function buildSettings_(ss, sh) {
     ['Bring new leads from (date) — set by ① on the menu', ''],
     ['CRM tabs / campaigns to skip (words)', ''],
     ['Shift — start (leads come in from)', '6:00 PM'],
-    ['Shift — end (Live leads → Dump after)', '2:00 AM'],
+    ['Shift — end (Live leads → Dump after)', '9:00 PM'],
     ['Followup gap (minutes)', 45],
     ['Days a lead stays in Followup/Callback', 7],
     ['New lead turns red after (minutes)', 5],
@@ -1880,6 +1895,7 @@ function buildHelp_(sh) {
   var lines = [
     ['', 'FOR THE TEAM'],
     ['1', 'Live leads: new leads from the Meta Leads CRM appear at the bottom by themselves (within a minute). A row turns red if nobody calls it within 5 minutes.'],
+    ['', 'Called: a lead somebody already called on Corefactor turns green and moves to the Called tab by itself within a few minutes. Fill the row there and tick ✔ Done: it moves on by its comment, the same as on Live leads.'],
     ['2', 'Call → fill the row (Notes, Comments, Department, WhatsApp, Callback / Booked date & time) → tick ✔ Done. The row moves by itself within seconds:'],
     ['', '      Out of station · No pet · Hindi person · Other → Junk leads, No need → Old leads — straight away.'],
     ['', '      RNR → Followup/Callback only when WhatsApp = Yes (WhatsApp = No → it stays on Live leads). Callback → Followup/Callback and Booked → Booked leads only with their date & time. Hang up · Voicemail · Inform later → Followup/Callback straight away.'],
@@ -1988,7 +2004,7 @@ function importNewLeads_(ss, cfg, force, now) {
   if (!waOnly) props.setProperty('CRM_TABS2', JSON.stringify(memo));
   if (full) props.setProperty('FULL_BLOCK', blockKey);
   var calls = [];
-  try { calls = callLeads_(ss, cfg, shift); } catch (err) { console.error(err); props.setProperty('CALLS_ERR', String(err && err.message || err).slice(0, 300)); }
+  // Corefactor / Runo inbound calls switched off (14 Dec 2026): this sheet takes social media leads only (Meta + WhatsApp)
   found = found.concat(calls);
 
   if (!found.length) {                                                         // nothing new: no need to hold up the agents' edits
@@ -2055,13 +2071,10 @@ function checked_(ss, now, what) {
   var t = Utilities.formatDate(now, TZ, 'HH:mm'), props = PropertiesService.getDocumentProperties();
   ss.getSheetByName(T.SET).getRange(SC.LASTCHECK).setValue('Checked ' + Utilities.formatDate(now, TZ, 'dd-MMM HH:mm') + ' — ' + what);
   var lastNew = props.getProperty('LAST_NEW') || '';
-  ss.getSheetByName(T.LIVE).getRange('P1').setValue('🔄 Meta leads checked ' + t + (lastNew ? '   ·   ' + lastNew : ''))
+  ss.getSheetByName(T.LIVE).getRange('P1').setValue((props.getProperty('CF_STATUS') ? props.getProperty('CF_STATUS') + '   ·   ' : '') + '🔄 Meta leads checked ' + t + (lastNew ? '   ·   ' + lastNew : ''))
     .setFontColor(COL.red).setFontWeight('bold').setFontFamily(FONT);
   var props2 = props, cf = props2.getProperty('CF_AT'), ru = props2.getProperty('RUNO_AT'), lc = props2.getProperty('LAST_NEW_CALLS') || '';
-  var cfgW = readCfg_(ss), endsEarly = cfgW.close <= CALLS_FROM;
-  var line = endsEarly ? '⚠ Shift ends ' + timeText_(cfgW.close) + ' — before ' + timeText_(CALLS_FROM) + ', so Corefactor / Runo calls cannot come in (Settings C8)'
-    : props2.getProperty('CALLS_WAIT') === '1' ? '📞 Corefactor / Runo inbound: from ' + timeText_(CALLS_FROM)
-    : '📞 Corefactor checked ' + (cf || '–') + '   ·   Runo checked ' + (ru || '–') + (lc ? '   ·   ' + lc : '');
+  var line = '';                                                                   // Corefactor / Runo inbound switched off
   ss.getSheetByName(T.LIVE).getRange('P2').setValue(line).setFontColor('#0b5394').setFontWeight('bold').setFontFamily(FONT);
 }
 
@@ -2881,7 +2894,6 @@ function repairLeads_(ss, cfg, now, crm) {
 
 /** OWNER (menu ①): makes the upload folder, turns on the every-minute run and runs it once. */
 function turnOnAutomatic() {
-  try { protectSettings_(SpreadsheetApp.getActiveSpreadsheet()); } catch (err) { }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureSetup_(ss, true);
   var set = ss.getSheetByName(T.SET), cfg = readCfg_(ss);
@@ -2946,6 +2958,17 @@ function everyMinute(force) {
         finally { lk18.releaseLock(); }
       }
     }
+    if (props.getProperty('NO_CALLS1') !== '1') {                                 // once: take the Corefactor / Runo inbound leads off (social media only)
+      var lkc = LockService.getDocumentLock();
+      if (lkc.tryLock(20000)) {
+        try {
+          CALL_TABS.forEach(function (t) { if (ss.getSheetByName(t)) syncTab_(ss, cfg, t, now); });
+          var dc = dropCallLeads_(ss);
+          props.setProperty('NO_CALLS1', '1');
+          if (dc) { out.push(dc + ' Corefactor / Runo leads removed'); rebuildTabs_(ss, cfg, now); props.setProperty('REPORT_HOUR', ''); }
+        } finally { lkc.releaseLock(); }
+      }
+    }
     var skipKey = cfg.skip.join(',');
     if (props.getProperty('SKIP_DONE') !== skipKey) {                             // C6 changed: leads of those campaigns nobody called go
       var lkS = LockService.getDocumentLock();
@@ -2986,6 +3009,12 @@ function everyMinute(force) {
     var cu = catchUp_(ss, cfg, now, props);                                       // ticks / picks the busy sheet could not finish
     if (cu) out.push(cu);
     lap_('ticks');
+    var cfLock = LockService.getDocumentLock();                                    // 15 Dec 2026: live Corefactor calls → Called
+    if (cfLock.tryLock(15000)) {
+      try { var cp = cfPull_(ss, now); if (cp) out.push(cp); var ac = autoCalled_(ss, cfg, now); if (ac) out.push(ac); }
+      catch (e) { console.error(e); } finally { cfLock.releaseLock(); }
+    }
+    lap_('corefactor');
     if (force || now.getTime() - +(props.getProperty('UP_AT') || 0) >= 60 * 60000 - 30000) {   // night sheet: uploads (Vetbuddy visits) once an hour
       props.setProperty('UP_AT', String(now.getTime()));
       var u = readUploads_(ss, cfg, now, force);
@@ -3043,38 +3072,42 @@ function everyMinute(force) {
  */
 function catchUp_(ss, cfg, now, props) {
   var missed = WORK_TABS.concat([T.OLD]).filter(function (t) { return props.getProperty('MISSED_' + t) === '1'; });
-  var live = ss.getSheetByName(T.LIVE), last = live.getLastRow();
-  var anyTick = last >= FIRST && live.getRange(FIRST, W.TICK, last - FIRST + 1, 1).getValues().some(function (x) { return x[0] === true; });
-  if (!missed.length && !anyTick) return '';
+  var tickTabs = [T.LIVE, T.CALLED].filter(function (tn) {                         // Live leads / Called: any row ticked ✔ but still there?
+    var sh = ss.getSheetByName(tn), last = sh ? sh.getLastRow() : 0;
+    return last >= FIRST && sh.getRange(FIRST, W.TICK, last - FIRST + 1, 1).getValues().some(function (x) { return x[0] === true; });
+  });
+  if (!missed.length && !tickTabs.length) return '';
   var lock = LockService.getDocumentLock();
   if (!lock.tryLock(10000)) return '';
   try {
     var out = [];
     missed.forEach(function (t) {
       props.deleteProperty('MISSED_' + t);
-      if (t === T.LIVE) return;
+      if (isLiveLike_(t)) { if (tickTabs.indexOf(t) < 0) tickTabs.push(t); return; }
       var k = syncTab_(ss, cfg, t, now);
       if (k) out.push(k + ' ' + t + ' rows saved');
     });
     if (missed.indexOf(T.FU) >= 0) props.setProperty('TIDY', '1');
     if (missed.indexOf(T.BOOK) >= 0) props.setProperty('BOOK_AT', '0');
-    last = live.getLastRow();
-    if (last < FIRST) return out.join(' · ');
-    syncTab_(ss, cfg, T.LIVE, now);
-    var vals = live.getRange(FIRST, 1, last - FIRST + 1, WN).getValues(), data = leadsAll_(ss), moved = 0, held = 0;
-    for (var k = vals.length - 1; k >= 0; k--) {                                   // bottom up: the rows above keep their place
-      if (vals[k][W.TICK - 1] !== true) continue;
-      var i = data.byId[clean_(vals[k][W.ID - 1])];
-      if (i === undefined) continue;
-      var r = data.rows[i], lr = i + 2;
-      if (r[L.TAB - 1] !== T.LIVE) continue;
-      var go = liveRoute_(r, cfg);
-      if (!go.to) { live.getRange(FIRST + k, W.TICK).setValue(false); held++; continue; }
-      if (go.to === T.BOOK) toBooked_(ss, cfg, data.sh, lr, r, { row: FIRST + k, now: now });
-      else moveLead_(ss, cfg, data.sh, lr, r, go.to, { row: FIRST + k, now: now });
-      moved++;
-    }
-    if (moved || held) out.push('Live leads: ' + moved + ' ticked rows moved' + (held ? ', ' + held + ' unticked (RNR without WhatsApp = Yes / no callback or booked date)' : ''));
+    tickTabs.forEach(function (tn) {
+      var live = ss.getSheetByName(tn), last = live ? live.getLastRow() : 0;
+      if (last < FIRST) return;
+      syncTab_(ss, cfg, tn, now);
+      var vals = live.getRange(FIRST, 1, last - FIRST + 1, WN).getValues(), data = leadsAll_(ss), moved = 0, held = 0;
+      for (var k = vals.length - 1; k >= 0; k--) {                                 // bottom up: the rows above keep their place
+        if (vals[k][W.TICK - 1] !== true) continue;
+        var i = data.byId[clean_(vals[k][W.ID - 1])];
+        if (i === undefined) continue;
+        var r = data.rows[i], lr = i + 2;
+        if (r[L.TAB - 1] !== tn) continue;
+        var go = liveRoute_(r, cfg);
+        if (!go.to) { live.getRange(FIRST + k, W.TICK).setValue(false); held++; continue; }
+        if (go.to === T.BOOK) toBooked_(ss, cfg, data.sh, lr, r, { row: FIRST + k, now: now });
+        else moveLead_(ss, cfg, data.sh, lr, r, go.to, { row: FIRST + k, now: now });
+        moved++;
+      }
+      if (moved || held) out.push(tn + ': ' + moved + ' ticked rows moved' + (held ? ', ' + held + ' unticked (RNR without WhatsApp = Yes / no callback or booked date)' : ''));
+    });
     return out.join(' · ');
   } finally {
     lock.releaseLock();
@@ -3186,7 +3219,7 @@ function dailyRun_(ss, cfg, now) {
       if (tab === T.FU) {
         if (isWaiting_(r[L.STATE - 1])) return;                                   // a followup / callback not finished stays, however old
         r[L.TAB - 1] = T.OLD; n.fu++;
-      } else if (tab === T.LIVE) {
+      } else if (isLiveLike_(tab)) {
         var l2 = latest_(r);
         r[L.TAB - 1] = l2 && tabFor_(l2.res, cfg) === T.JUNK ? T.JUNK : T.OLD; n.live++;
       } else return;
@@ -3234,6 +3267,7 @@ function sweepAndRebuild_(ss, cfg, now, looks, repair) {
   if (!lock.tryLock(60000)) return null;
   try {
     CALL_TABS.forEach(function (t) { if (ss.getSheetByName(t)) syncTab_(ss, cfg, t, now); });
+    dropCallLeads_(ss);                                                         // no Corefactor / Runo inbound rows on this sheet
     var fixedMsg = crm ? repairLeads_(ss, cfg, now, crm) : '';
     if (looks) CALL_TABS.forEach(function (n) {
       var sh = ss.getSheetByName(n);
@@ -3329,7 +3363,7 @@ function junkSweep_(rows, now) {
   var n = 0;
   rows.forEach(function (r) {
     var tab = r[L.TAB - 1];
-    if (!r[L.ID - 1] || tab === T.JUNK || tab === T.BOOK || tab === T.VISC || (tab === T.LIVE && !latest_(r)) || !junkNote_(r[L.NOTES - 1])) return;
+    if (!r[L.ID - 1] || tab === T.JUNK || tab === T.BOOK || tab === T.VISC || (isLiveLike_(tab) && !latest_(r)) || !junkNote_(r[L.NOTES - 1])) return;
     r[L.TAB - 1] = T.JUNK; r[L.FROM - 1] = ''; r[L.MOVED - 1] = now; r[L.TIDY - 1] = '';
     n++;
   });
@@ -3631,6 +3665,12 @@ function reportData_(ss, cfg) {
       if (isBookedRes_(v, cfg)) { booked = true; if (t && (!bookedAt || t < bookedAt)) bookedAt = t; }
     }
     if (clean_(r[L.OLDRES - 1]) && isBookedRes_(clean_(r[L.OLDRES - 1]), cfg)) { booked = true; if (!bookedAt) bookedAt = asDate_(r[L.OLDTIME - 1]); }
+    var cff = asDate_(r[L.CFFIRST - 1]);                                            // a Corefactor call after the lead came in counts as our call
+    if (cff && cff.getTime() >= d.getTime() - 60000) {
+      if (!first || cff < first) first = cff;
+      if (!hand && cff.getTime() <= fastTo) fast = true;
+      if (r[L.CFANS - 1] === 'Yes') conn = true;
+    }
     var vd = asDate_(r[L.VISIT - 1]);
     var visited = booked && (r[L.TAB - 1] === T.VISC || r[L.STATE - 1] === 'visited' || !!(vd && bookedAt && dayOnly_(vd) >= dayOnly_(bookedAt)));
     (sfc[clean_(r[L.PHONE - 1])] || []).forEach(function (s) {
@@ -3765,9 +3805,26 @@ function dumpNow() {
 
 function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + s % 60).slice(-2) + 's' : s + 's'; }
 
+/** Removes Corefactor / Runo inbound leads (and their Call Log lines): this sheet takes social media leads only. → how many. */
+function dropCallLeads_(ss) {
+  var isCall = function (id, src) { return src === SRC.CF || src === SRC.RUNO || /^(cf|runo):/.test(String(id)); };
+  var sh = ss.getSheetByName(T.LEADS), last = sh.getLastRow(), n = 0;
+  if (last >= 2) {
+    var rows = sh.getRange(2, 1, last - 1, NL).getValues();
+    var keep = rows.filter(function (r) { return !isCall(r[L.ID - 1], r[L.SOURCE - 1]); });
+    n = rows.length - keep.length;
+    if (n) { sh.getRange(2, 1, last - 1, NL).clearContent(); if (keep.length) sh.getRange(2, 1, keep.length, NL).setValues(keep); }
+  }
+  var log = ss.getSheetByName(T.LOG), ll = log ? log.getLastRow() : 0, w = LOG_HEADERS.length;
+  if (ll >= 2) {
+    var lr = log.getRange(2, 1, ll - 1, w).getValues(), lk = lr.filter(function (r) { return !isCall(r[1], ''); });
+    if (lk.length < lr.length) { log.getRange(2, 1, ll - 1, w).clearContent(); if (lk.length) log.getRange(2, 1, lk.length, w).setValues(lk); }
+  }
+  return n;
+}
+
 /** Tonight's Corefactor and Runo inbound calls → leads (one per number per night; checked against Leads by the caller). */
-function callLeads_(ss, cfg, shift, opt) {
-  opt = opt || {};
+function callLeads_(ss, cfg, shift) {
   var out = [], now = new Date(), errs = [];
   var callFrom = new Date(dayOnly_(shift.start).getTime() + CALLS_FROM * 60000);   // calls only from 10 PM (Meta leads from the shift start)
   var pp = PropertiesService.getDocumentProperties(), hhmm = Utilities.formatDate(now, TZ, 'HH:mm');
@@ -3787,7 +3844,6 @@ function callLeads_(ss, cfg, shift, opt) {
   var cols = function (head, names) { var h = head.map(function (x) { return clean_(x).toLowerCase(); }), o = {}; Object.keys(names).forEach(function (k) { o[k] = h.indexOf(names[k]); }); return o; };
   var props0 = PropertiesService.getDocumentProperties();
   var changed = function (id, key) {                                     // a sheet is read only when Drive says it changed (cheap check)
-    if (opt.all) return true;
     var t = '';
     try { t = String(DriveApp.getFileById(id).getLastUpdated().getTime()); } catch (err) { return true; }
     var k = 'STAMP_' + key, before = props0.getProperty(k), shiftKey = props0.getProperty(k + '_SHIFT');
@@ -3823,7 +3879,7 @@ function callLeads_(ss, cfg, shift, opt) {
       var rw = rs.getLastColumn(), rc = cols(rs.getRange(1, 1, 1, rw).getValues()[0], { p: 'phone', t: 'call start date', ty: 'call type', tag: 'call tag',
         d: 'duration (in sec)', line: 'caller name', n: 'name' });
       if (rc.p >= 0 && rc.t >= 0) {
-        var from = Math.max(2, rl - (opt.all ? 8000 : 3000));
+        var from = Math.max(2, rl - 3000);
         rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
           if (rc.ty >= 0 && !/incoming/i.test(clean_(r[rc.ty]))) return;
           var det = [clean_(r[rc.tag]) || 'call', rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '', rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
@@ -3843,7 +3899,7 @@ function buildDumpTab_(sh) {
   sh.setTabColor('#674ea7');
   var heads = ['Shift date'].concat(W_HEADERS.slice(0, W.F1 + BOXES - 1)).concat(['Lead id']);
   sh.getRange('A1').setValue('🗄 Dump — every night\'s Live leads after the shift').setFontFamily(FONT).setFontSize(15).setFontWeight('bold').setFontColor(COL.navy);
-  sh.getRange('A2').setValue('Filled by the sheet after 2 AM (newest night at the bottom). Calls made from Live leads before 2 AM moved on to their tabs already.')
+  sh.getRange('A2').setValue('Filled by the sheet after 9 PM (newest night at the bottom). Calls made from Live leads before 9 PM moved on to their tabs already.')
     .setFontFamily(FONT).setFontSize(9).setFontColor(COL.grey);
   sh.getRange(HEAD_ROW, 1, 1, heads.length).setValues([heads]).setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff')
     .setBackground(COL.head).setWrap(true).setVerticalAlignment('middle');
@@ -3894,57 +3950,174 @@ function dumpShift_(ss, cfg, now, force) {
   }
 }
 
+/* ========================================================================= */
+/*  Called tab + "Called on Corefactor" (15 Dec 2026)                        */
+/*  The same Corefactor feed as RUNO MIS and Corefactor Inbound: every         */
+/*  Corefactor call reaches Supabase within seconds; this sheet reads the new  */
+/*  ones after a cursor on every automatic run. An outgoing call to a lead's   */
+/*  number after the lead came in marks the lead (Called on Corefactor column, */
+/*  green row); a marked lead on Live leads moves to the Called tab by itself. */
+/* ========================================================================= */
+var CF_FEED = {
+  url: 'https://ykmgbuooksizjqsyfhut.supabase.co/rest/v1/rpc/cf_sheet_feed',
+  anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlrbWdidW9va3Npempxc3lmaHV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM3Nzk0MzcsImV4cCI6MjEwOTM1NTQzN30.-mfbJPEfIUIjgTboxviFqqMCHX7ex2Lh95ql-bTcDuQ',   // public (anon) key
+  token: 'ded82b8a6ea8ea775a5e1445222517e605d94b13',
+  start: 55000                                                                    // feed id of about 8-Dec: the oldest leads still on Live leads
+};
+var AUTO_CALLED_ROWS = 15;                                                        // up to this many: row by row; more: Live leads and Called written fresh
 
-/** Settings can be changed only by the owner (the shift times decide what comes in). */
-function protectSettings_(ss) {
-  var sh = ss.getSheetByName(T.SET);
-  if (!sh) return;
-  var pr = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET)[0] || sh.protect();
-  pr.setDescription('Night Shift settings — owner only');
-  var me = Session.getEffectiveUser();
-  pr.addEditor(me);
-  pr.getEditors().forEach(function (u) { if (u.getEmail() !== me.getEmail()) pr.removeEditor(u); });
-  if (pr.canDomainEdit()) pr.setDomainEdit(false);
+function isLiveLike_(tab) { return tab === T.LIVE || tab === T.CALLED; }          // Called works like Live leads: fill the row → ✔ Done
+
+/** “✔ Called 24-Nov 15:42 · 2 calls · answered” / “✖ Not called” (Corefactor calls to the number after this lead came in). */
+function cfText_(r) {
+  var n = +r[L.CFN - 1] || 0, f = asDate_(r[L.CFFIRST - 1]);
+  if (!n || !f) return '✖ Not called';
+  var today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd') === Utilities.formatDate(f, TZ, 'yyyyMMdd');
+  return '✔ Called ' + Utilities.formatDate(f, TZ, today ? 'HH:mm' : 'dd-MMM HH:mm') + (n > 1 ? ' · ' + n + ' calls' : '') + (r[L.CFANS - 1] === 'Yes' ? ' · answered' : ' · not answered');
+}
+function cfBump_(r, t, ans) {
+  r[L.CFN - 1] = (+r[L.CFN - 1] || 0) + 1;
+  if (!asDate_(r[L.CFFIRST - 1]) || t < r[L.CFFIRST - 1]) r[L.CFFIRST - 1] = t;
+  if (!asDate_(r[L.CFLAST - 1]) || t > r[L.CFLAST - 1]) r[L.CFLAST - 1] = t;
+  if (ans) r[L.CFANS - 1] = 'Yes';
 }
 
-/** OWNER: bring the Corefactor / Runo inbound calls of a past night (10 PM – shift end) into Dump. */
-function backfillCallsToDump(key) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), cfg = readCfg_(ss);
-  key = key || '2026-12-14';
-  var p = key.split('-'), start = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) - 330 * 60000 + cfg.open * 60000);   // IST
-  var close = cfg.close > CALLS_FROM ? cfg.close : 1560;
-  var shift = { start: start, end: new Date(start.getTime() + (close - cfg.open) * 60000), key: key };
-  var lock = LockService.getDocumentLock();
+/** New Corefactor calls since the last read → Corefactor calls tab + Called on Corefactor. Caller holds the document lock. */
+function cfPull_(ss, now) {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('CF_FEED_TOKEN')) props.setProperties({ CF_FEED_TOKEN: CF_FEED.token, CF_FEED_AFTER: String(CF_FEED.start) });
+  var tok = props.getProperty('CF_FEED_TOKEN');
+  if (!ss.getSheetByName(T.CFC) || !ss.getSheetByName(T.CALLED)) return '';      // the sheet is not on this version yet
+  var after = +(props.getProperty('CF_FEED_AFTER') || 0), added = 0, marked = 0, t0 = Date.now();
+  for (var round = 0; round < 5 && Date.now() - t0 < 60000; round++) {
+    var res = UrlFetchApp.fetch(CF_FEED.url, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { apikey: CF_FEED.anon, Authorization: 'Bearer ' + CF_FEED.anon },
+      payload: JSON.stringify({ p_token: tok, p_after: after, p_limit: 300 })
+    });
+    if (res.getResponseCode() !== 200) { console.error('Corefactor feed ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200)); break; }
+    var list = JSON.parse(res.getContentText() || '[]');
+    if (!list || !list.length) break;
+    var r = cfApplyBatch_(ss, list.map(function (x) { return x.body || {}; }), now);
+    added += r.added; marked += r.marked;
+    after = list[list.length - 1].id;
+    props.setProperty('CF_FEED_AFTER', String(after));
+    if (list.length < 300) break;
+  }
+  PropertiesService.getDocumentProperties().setProperty('CF_STATUS', '☎ Corefactor ' + Utilities.formatDate(now, TZ, 'HH:mm') +
+    (added ? ' · ' + added + ' new call' + (added === 1 ? '' : 's') + (marked ? ', ' + marked + ' lead' + (marked === 1 ? '' : 's') + ' marked' : '') : ''));
+  return added ? 'Corefactor: ' + added + ' call(s), ' + marked + ' lead(s) marked' : '';
+}
+
+/** Corefactor webhook bodies (Tata format) → Corefactor calls tab (once each) and the Called on Corefactor column, in one pass. */
+function cfApplyBatch_(ss, bodies, now) {
+  var sh = ss.getSheetByName(T.CFC), last = sh.getLastRow(), keys = {};
+  if (last >= 2) { var from = Math.max(2, last - 3000); sh.getRange(from, 8, last - from + 1, 1).getValues().forEach(function (x) { keys[x[0]] = 1; }); }
+  var add = [], outs = {};
+  bodies.forEach(function (b) {
+    var dir = clean_(b.direction).toLowerCase();
+    if (!/^(in|inbound|incoming|out|outbound|outgoing)$/.test(dir)) return;
+    var out = /^out/i.test(dir);
+    var ph = normPhone_(out ? (clean_(b.to_number) || clean_(b.lead_mobile)) : clean_(b.from_number));
+    if (!ph.ok) return;
+    var m = clean_(b.start_time).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    var t = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) - 330 * 60000) : now;
+    var talk = num_(b.talktime_duration), status = clean_(b.call_status);
+    var ans = /answer/i.test(status) && !/unanswer|not ?answer/i.test(status) && talk > 0;
+    var key = 'cf:' + (clean_(b.unique_id) || ph.phone + '|' + t.getTime());
+    if (keys[key]) return;
+    keys[key] = 1;
+    add.push([ph.phone, t, out ? 'out' : 'in', status, ans ? 'Yes' : 'No', talk, clean_(out ? b.from_number : b.to_number), key]);
+    if (out) (outs[ph.phone] = outs[ph.phone] || []).push({ t: t, ans: ans });
+  });
+  if (add.length) {
+    ensureRows_(sh, last + add.length + 2);
+    sh.getRange(last + 1, 1, add.length, 1).setNumberFormat('@');
+    sh.getRange(last + 1, 1, add.length, 8).setValues(add);
+  }
+  var marked = 0;
+  if (!Object.keys(outs).length) return { added: add.length, marked: 0 };
+  var leads = ss.getSheetByName(T.LEADS), lastL = leads.getLastRow();
+  if (lastL < 2) return { added: add.length, marked: 0 };
+  var n = lastL - 1, head = leads.getRange(2, 1, n, L.TAB).getValues(), cf = leads.getRange(2, L.CFN, n, 4).getValues();
+  head.forEach(function (r, i) {
+    var calls = outs[clean_(r[L.PHONE - 1])];
+    if (!calls || WORK_TABS.indexOf(r[L.TAB - 1]) < 0) return;
+    var d = time_(r[L.DATE - 1]), x = [], hit = false;
+    x[L.CFN - 1] = cf[i][0]; x[L.CFFIRST - 1] = cf[i][1]; x[L.CFLAST - 1] = cf[i][2]; x[L.CFANS - 1] = cf[i][3];
+    calls.forEach(function (k) { if (k.t.getTime() < d - 60000) return; cfBump_(x, k.t, k.ans); hit = true; });
+    if (!hit) return;
+    leads.getRange(i + 2, L.CFN, 1, 4).setValues([[x[L.CFN - 1], x[L.CFFIRST - 1], x[L.CFLAST - 1], x[L.CFANS - 1]]]);
+    var tab = ss.getSheetByName(r[L.TAB - 1]), at = tab ? findOnTab_(tab, r[L.ID - 1]) : 0;
+    if (at) tab.getRange(at, W.CF).setValue(cfText_(x));
+    marked++;
+  });
+  return { added: add.length, marked: marked };
+}
+
+/**
+ * Every automatic run: each Live leads row called on Corefactor after the lead came in (green) → Called, by itself.
+ * What the agents typed on Live leads is saved first and goes with the row. Caller holds the document lock.
+ */
+function autoCalled_(ss, cfg, now) {
+  var leads = ss.getSheetByName(T.LEADS), last = leads ? leads.getLastRow() : 0;
+  if (last < 2 || !ss.getSheetByName(T.CALLED)) return '';
+  var n0 = last - 1, tabs = leads.getRange(2, L.TAB, n0, 1).getValues(), cf = leads.getRange(2, L.CFN, n0, 2).getValues(), any = false;
+  for (var q = 0; q < n0 && !any; q++) any = tabs[q][0] === T.LIVE && +cf[q][0] > 0 && !!asDate_(cf[q][1]);
+  if (!any) return '';                                                            // one quick read when there is nothing to move
+  syncTab_(ss, cfg, T.LIVE, now);
+  var data = leadsAll_(ss), pick = [];
+  data.rows.forEach(function (r, i) { if (r[L.TAB - 1] === T.LIVE && +r[L.CFN - 1] > 0 && asDate_(r[L.CFFIRST - 1])) pick.push(i); });
+  if (!pick.length) return '';
+  if (pick.length <= AUTO_CALLED_ROWS) {
+    pick.forEach(function (i) { moveLead_(ss, cfg, data.sh, i + 2, data.rows[i], T.CALLED, { now: now }); });
+  } else {
+    pick.forEach(function (i) {
+      var r = data.rows[i];
+      r[L.TAB - 1] = T.CALLED; r[L.FROM - 1] = T.LIVE; r[L.MOVED - 1] = now; r[L.TIDY - 1] = '';
+      computeLead_(r, cfg, now);
+    });
+    data.sh.getRange(2, 1, data.rows.length, NL).setValues(data.rows);
+    var lists = tabLists_(data, now);
+    [T.LIVE, T.CALLED].forEach(function (tab) {
+      var t = ss.getSheetByName(tab);
+      if (t) writeTab_(ss, t, lists[tab].map(function (i) { return workCells_(data.rows[i], i + 2, tab); }));
+    });
+  }
+  return pick.length + ' called lead(s) → Called';
+}
+
+/** Update (15 Dec 2026): the Leads record and every calling tab get the Corefactor columns; the Called tab is made by the setup. */
+function upgradeCalled_(ss) {
+  var cfg = readCfg_(ss), leads = ss.getSheetByName(T.LEADS);
+  if (leads) {
+    ensureCols_(leads, NL);
+    leads.getRange(1, 1, 1, NL).setValues([L_HEADERS]).setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff').setBackground(COL.head);
+  }
+  WORK_TABS.forEach(function (n) {
+    var sh = ss.getSheetByName(n);
+    if (!sh || sh.getLastRow() < HEAD_ROW) return;
+    ensureCols_(sh, WN);
+    sh.getRange(HEAD_ROW, W.CF).setValue(W_HEADERS[W.CF - 1]).setFontFamily(FONT).setFontWeight('bold').setFontColor('#ffffff')
+      .setBackground('#0b5394').setWrap(true).setVerticalAlignment('middle');
+    sh.setColumnWidth(W.CF, 210);
+    sh.showColumns(W.CF);
+    applyColours_(ss, sh, cfg);
+    topLine_(sh, n, cfg);
+  });
+  var live = ss.getSheetByName(T.LIVE);
+  if (live) live.getRange('A2').setValue(LIVE_SUB);
+}
+
+/** OWNER (optional): read the Corefactor feed now and move the called Live leads, with a log line. */
+function pullCorefactorNow() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), lock = LockService.getDocumentLock();
+  ensureSetup_(ss, true);
   lock.waitLock(60000);
   try {
-    var data = leadKeys_(ss), night = {}, ids = {};
-    data.rows.forEach(function (y) {
-      var d = asDate_(y[L.DATE - 1]); ids[y[L.ID - 1]] = 1;
-      if (d && d >= shift.start && d < shift.end && clean_(y[L.PHONE - 1])) night[clean_(y[L.PHONE - 1])] = 1;
-    });
-    var add = [];
-    callLeads_(ss, cfg, shift, { all: true }).forEach(function (f) {
-      var x = f.row, ph = clean_(x[L.PHONE - 1]);
-      if (ids[x[L.ID - 1]] || night[ph]) return;
-      ids[x[L.ID - 1]] = 1; night[ph] = 1;
-      x[L.TAB - 1] = T.DUMP; x[L.STATE - 1] = 'dump'; x[L.ADDED - 1] = new Date(); x[L.MOVED - 1] = new Date(); x[L.FROM - 1] = T.LIVE;
-      add.push(x);
-    });
-    add.sort(function (a, b) { return a[L.DATE - 1] - b[L.DATE - 1]; });
-    if (add.length) {
-      var lr = appendLeads_(data.sh, add), d = ss.getSheetByName(T.DUMP);
-      var rows = add.map(function (x, i) { return [key].concat(workCells_(x, lr + i, T.LIVE).slice(0, W.F1 + BOXES - 1)).concat([x[L.ID - 1]]); });
-      var at = Math.max(d.getLastRow(), HEAD_ROW) + 1;
-      if (d.getMaxRows() < at + rows.length) d.insertRowsAfter(d.getMaxRows(), at + rows.length - d.getMaxRows() + 50);
-      d.getRange(at, 1, rows.length, rows[0].length).setValues(rows);
-      d.getRange(at, 2, rows.length, 1).setNumberFormat('dd-mmm-yy hh:mm');
-    }
-    protectSettings_(ss);
-    var msg = 'Shift ' + key + ': ' + add.length + ' Corefactor / Runo inbound calls added to Dump';
-    try { ss.getSheetByName(T.SET).getRange('E21').setValue(Utilities.formatDate(new Date(), TZ, 'dd-MMM HH:mm') + ': ' + msg); } catch (err) { }
-    console.log(msg + ' | ' + (PropertiesService.getDocumentProperties().getProperty('CALLS_ERR') || 'no errors'));
-    return msg;
-  } finally {
-    lock.releaseLock();
-  }
+    var cfg = readCfg_(ss), now = new Date();
+    var m = [cfPull_(ss, now), autoCalled_(ss, cfg, now)].filter(Boolean).join(' · ') || 'nothing new';
+    console.log(m);
+    return m;
+  } finally { lock.releaseLock(); }
 }
