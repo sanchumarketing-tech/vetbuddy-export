@@ -1,5 +1,5 @@
---print old summary units
-select last_unit, count(*) from vetbuddy.sales_old_summary group by 1 order by 2 desc limit 30
+--print queue units
+select unit, count(distinct phone) from calldesk.queue group by 1 order by 2 desc limit 30
 ;;
 with base as (
   select right(regexp_replace(client_phone, '\D', '', 'g'), 10) as phone, client_name, patient_name, species, breed, sale_date, item_name,
@@ -30,7 +30,7 @@ ph as (
   group by phone
 ),
 ph2 as (
-  select ph.*, coalesce(ph.new_unit, case
+  select ph.*, coalesce(ph.new_unit, upper(q.unit), case
            when o.last_unit ilike '%koramangala%' or o.last_unit ilike '%whitefield%' then 'BLR'
            when o.last_unit ilike '%anna%' then 'ANNA NAGAR' when o.last_unit ilike '%adyar%' then 'ADYAR'
            when o.last_unit ilike '%velachery%' then 'VELACHERY' when o.last_unit ilike '%neelangarai%' then 'NEELANGARAI'
@@ -38,6 +38,7 @@ ph2 as (
            else upper(o.last_unit) end) as last_unit,
          coalesce(o.last_unit ilike '%koramangala%' or o.last_unit ilike '%whitefield%', false) as old_blr
   from ph left join vetbuddy.sales_old_summary o on o.phone = ph.phone
+          left join lateral (select unit from calldesk.queue qq where qq.phone = ph.phone and qq.unit is not null order by list_date desc limit 1) q on true
 ),
 t as (
   select *, case
