@@ -4135,9 +4135,7 @@ function protectSettings_(ss) {
   if (!sh) return;
   var pr = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET)[0] || sh.protect();
   pr.setDescription('Night Shift settings — owner only');
-  var me = Session.getEffectiveUser();
-  pr.addEditor(me);
-  pr.getEditors().forEach(function (u) { if (u.getEmail() !== me.getEmail()) pr.removeEditor(u); });
+  pr.removeEditors(pr.getEditors());                                             // the owner always stays an editor
   if (pr.canDomainEdit()) pr.setDomainEdit(false);
 }
 
