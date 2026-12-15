@@ -1,0 +1,27 @@
+name: SQL pull (read-only, encrypted)
+on:
+  workflow_dispatch:
+    inputs:
+      sql_file: {description: "SQL file in the repo", required: true}
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "psycopg[binary]" requests openpyxl pandas
+      - env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          OUTPUT_DIR: ${{ runner.temp }}/x
+          SQL_FILE: ${{ inputs.sql_file }}
+        run: python tools/sql_pull.py
+      - run: |
+          cd "${{ runner.temp }}/x" && [ -f export.bin ] || exit 0
+          git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm enc
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-sql
