@@ -2058,7 +2058,9 @@ function checked_(ss, now, what) {
   ss.getSheetByName(T.LIVE).getRange('P1').setValue('🔄 Meta leads checked ' + t + (lastNew ? '   ·   ' + lastNew : ''))
     .setFontColor(COL.red).setFontWeight('bold').setFontFamily(FONT);
   var props2 = props, cf = props2.getProperty('CF_AT'), ru = props2.getProperty('RUNO_AT'), lc = props2.getProperty('LAST_NEW_CALLS') || '';
-  var line = props2.getProperty('CALLS_WAIT') === '1' ? '📞 Corefactor / Runo inbound: from ' + timeText_(CALLS_FROM)
+  var cfgW = readCfg_(ss), endsEarly = cfgW.close <= CALLS_FROM;
+  var line = endsEarly ? '⚠ Shift ends ' + timeText_(cfgW.close) + ' — before ' + timeText_(CALLS_FROM) + ', so Corefactor / Runo calls cannot come in (Settings C8)'
+    : props2.getProperty('CALLS_WAIT') === '1' ? '📞 Corefactor / Runo inbound: from ' + timeText_(CALLS_FROM)
     : '📞 Corefactor checked ' + (cf || '–') + '   ·   Runo checked ' + (ru || '–') + (lc ? '   ·   ' + lc : '');
   ss.getSheetByName(T.LIVE).getRange('P2').setValue(line).setFontColor('#0b5394').setFontWeight('bold').setFontFamily(FONT);
 }
@@ -2879,6 +2881,7 @@ function repairLeads_(ss, cfg, now, crm) {
 
 /** OWNER (menu ①): makes the upload folder, turns on the every-minute run and runs it once. */
 function turnOnAutomatic() {
+  try { protectSettings_(SpreadsheetApp.getActiveSpreadsheet()); } catch (err) { }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureSetup_(ss, true);
   var set = ss.getSheetByName(T.SET), cfg = readCfg_(ss);
@@ -3763,7 +3766,8 @@ function dumpNow() {
 function talkText_(s) { s = +s || 0; return s >= 60 ? Math.floor(s / 60) + 'm ' + ('0' + s % 60).slice(-2) + 's' : s + 's'; }
 
 /** Tonight's Corefactor and Runo inbound calls → leads (one per number per night; checked against Leads by the caller). */
-function callLeads_(ss, cfg, shift) {
+function callLeads_(ss, cfg, shift, opt) {
+  opt = opt || {};
   var out = [], now = new Date(), errs = [];
   var callFrom = new Date(dayOnly_(shift.start).getTime() + CALLS_FROM * 60000);   // calls only from 10 PM (Meta leads from the shift start)
   var pp = PropertiesService.getDocumentProperties(), hhmm = Utilities.formatDate(now, TZ, 'HH:mm');
@@ -3783,6 +3787,7 @@ function callLeads_(ss, cfg, shift) {
   var cols = function (head, names) { var h = head.map(function (x) { return clean_(x).toLowerCase(); }), o = {}; Object.keys(names).forEach(function (k) { o[k] = h.indexOf(names[k]); }); return o; };
   var props0 = PropertiesService.getDocumentProperties();
   var changed = function (id, key) {                                     // a sheet is read only when Drive says it changed (cheap check)
+    if (opt.all) return true;
     var t = '';
     try { t = String(DriveApp.getFileById(id).getLastUpdated().getTime()); } catch (err) { return true; }
     var k = 'STAMP_' + key, before = props0.getProperty(k), shiftKey = props0.getProperty(k + '_SHIFT');
@@ -3818,7 +3823,7 @@ function callLeads_(ss, cfg, shift) {
       var rw = rs.getLastColumn(), rc = cols(rs.getRange(1, 1, 1, rw).getValues()[0], { p: 'phone', t: 'call start date', ty: 'call type', tag: 'call tag',
         d: 'duration (in sec)', line: 'caller name', n: 'name' });
       if (rc.p >= 0 && rc.t >= 0) {
-        var from = Math.max(2, rl - 3000);
+        var from = Math.max(2, rl - (opt.all ? 8000 : 3000));
         rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
           if (rc.ty >= 0 && !/incoming/i.test(clean_(r[rc.ty]))) return;
           var det = [clean_(r[rc.tag]) || 'call', rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '', rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
@@ -3883,6 +3888,61 @@ function dumpShift_(ss, cfg, now, force) {
     props.deleteProperty('LAST_NEW'); props.deleteProperty('LAST_NEW_CALLS');
     var msg = Utilities.formatDate(now, TZ, 'dd-MMM HH:mm') + ': shift ' + key + ' — ' + rows.length + ' Live leads moved to Dump';
     try { ss.getSheetByName(T.SET).getRange('E21').setValue(msg); } catch (err) { }
+    return msg;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+/** Settings can be changed only by the owner (the shift times decide what comes in). */
+function protectSettings_(ss) {
+  var sh = ss.getSheetByName(T.SET);
+  if (!sh) return;
+  var pr = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET)[0] || sh.protect();
+  pr.setDescription('Night Shift settings — owner only');
+  var me = Session.getEffectiveUser();
+  pr.addEditor(me);
+  pr.getEditors().forEach(function (u) { if (u.getEmail() !== me.getEmail()) pr.removeEditor(u); });
+  if (pr.canDomainEdit()) pr.setDomainEdit(false);
+}
+
+/** OWNER: bring the Corefactor / Runo inbound calls of a past night (10 PM – shift end) into Dump. */
+function backfillCallsToDump(key) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), cfg = readCfg_(ss);
+  key = key || '2026-12-14';
+  var p = key.split('-'), start = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) - 330 * 60000 + cfg.open * 60000);   // IST
+  var close = cfg.close > CALLS_FROM ? cfg.close : 1560;
+  var shift = { start: start, end: new Date(start.getTime() + (close - cfg.open) * 60000), key: key };
+  var lock = LockService.getDocumentLock();
+  lock.waitLock(60000);
+  try {
+    var data = leadKeys_(ss), night = {}, ids = {};
+    data.rows.forEach(function (y) {
+      var d = asDate_(y[L.DATE - 1]); ids[y[L.ID - 1]] = 1;
+      if (d && d >= shift.start && d < shift.end && clean_(y[L.PHONE - 1])) night[clean_(y[L.PHONE - 1])] = 1;
+    });
+    var add = [];
+    callLeads_(ss, cfg, shift, { all: true }).forEach(function (f) {
+      var x = f.row, ph = clean_(x[L.PHONE - 1]);
+      if (ids[x[L.ID - 1]] || night[ph]) return;
+      ids[x[L.ID - 1]] = 1; night[ph] = 1;
+      x[L.TAB - 1] = T.DUMP; x[L.STATE - 1] = 'dump'; x[L.ADDED - 1] = new Date(); x[L.MOVED - 1] = new Date(); x[L.FROM - 1] = T.LIVE;
+      add.push(x);
+    });
+    add.sort(function (a, b) { return a[L.DATE - 1] - b[L.DATE - 1]; });
+    if (add.length) {
+      var lr = appendLeads_(data.sh, add), d = ss.getSheetByName(T.DUMP);
+      var rows = add.map(function (x, i) { return [key].concat(workCells_(x, lr + i, T.LIVE).slice(0, W.F1 + BOXES - 1)).concat([x[L.ID - 1]]); });
+      var at = Math.max(d.getLastRow(), HEAD_ROW) + 1;
+      if (d.getMaxRows() < at + rows.length) d.insertRowsAfter(d.getMaxRows(), at + rows.length - d.getMaxRows() + 50);
+      d.getRange(at, 1, rows.length, rows[0].length).setValues(rows);
+      d.getRange(at, 2, rows.length, 1).setNumberFormat('dd-mmm-yy hh:mm');
+    }
+    protectSettings_(ss);
+    var msg = 'Shift ' + key + ': ' + add.length + ' Corefactor / Runo inbound calls added to Dump';
+    try { ss.getSheetByName(T.SET).getRange('E21').setValue(Utilities.formatDate(new Date(), TZ, 'dd-MMM HH:mm') + ': ' + msg); } catch (err) { }
+    console.log(msg + ' | ' + (PropertiesService.getDocumentProperties().getProperty('CALLS_ERR') || 'no errors'));
     return msg;
   } finally {
     lock.releaseLock();
