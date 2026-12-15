@@ -182,8 +182,9 @@ def main():
     wb_link = it.get("webUrl", WB_URL)
 
     # ---- mail
-    pw = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
-    user = os.environ.get("GMAIL_USER", "sanchumarketing@gmail.com")
+    pw = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())          # app passwords are shown with spaces
+    user = "".join(os.environ.get("GMAIL_USER", "").split()) or "sanchumarketing@gmail.com"
+    log.info("mail login: %s, password %d characters%s", user, len(pw), "" if pw.isascii() else " (has non-English characters!)")
     body = (f"Hi,\n\nThe Warehouse sheet is updated with Gofrugal stock as on {today:%d-%b-%Y} {now:%I:%M %p}.\n\n"
             f"Warehouse sheet: {wb_link}\n\n"
             f"Gofrugal 3434 Current Stock (raw): {links.get(next(iter(links)), '')}\n"
