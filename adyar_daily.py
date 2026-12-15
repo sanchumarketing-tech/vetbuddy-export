@@ -192,8 +192,47 @@ def prep(vbx, gfx):
     gs["amt"] = pd.to_numeric(gs["Item Amt BeforeTax"], errors="coerce").fillna(0)
     gr["amt"] = pd.to_numeric(gr["Sub Total"], errors="coerce").fillna(0)
     gs["doc"] = gs["Doctor Name"].map(gdoc)
-    vd = set((code(r["Doctor"]) or r["Doctor"], r["day"]) for _, r in v[v["vow"]].iterrows())
-    gs = gs[[(d, x) not in vd for d, x in zip(gs["doc"], gs["day"])]]
+    # 15 Dec 2026: the SAME VOW rule as the Daily Sales Report / MIS (gofrugal.apply_vow, 24 Nov 2026):
+    # a Gofrugal bill follows its CUSTOMER's VetBuddy invoices that day at that unit (phone or name);
+    # only when the customer is not found or has both VOW and clinic invoices, the doctor rule decides.
+    # (Before: every bill of a doctor who did a VOW visit that day was dropped - Madurai lost clinic bills.)
+    import vow as V
+    cust, vdocs = {}, {}
+    for d, u, isv, ph, nm, doc in zip(v["day"], v["unit"], v["vow"], v.get("Primary Phone", pd.Series(index=v.index, dtype=object)),
+                                       v.get("Client", pd.Series(index=v.index, dtype=object)), v["Doctor"]):
+        for k in V.customer_keys([ph], [nm]):
+            e = cust.setdefault((d, u, k), {"v": False, "c": False})
+            e["v" if isv else "c"] = True
+        if isv and isinstance(doc, str):
+            vdocs.setdefault((d, u), set()).add(doc)
+    col = lambda df, c: df[c] if c in df.columns else pd.Series([None] * len(df), index=df.index, dtype=object)
+    gs["_bill"] = list(zip(gs["day"], gs["unit"], col(gs, "Bill No")))
+    keys = [V.customer_keys([a, b, c_, d_], [e_, f_]) for a, b, c_, d_, e_, f_ in zip(
+        col(gs, "Telephone"), col(gs, "Phone1"), col(gs, "Mobile No/SMS Alerts"), col(gs, "Mobile2"),
+        col(gs, "Cust Name(During Billing)"), col(gs, "Cust. Name"))]
+    docph = {p_ for c_ in ("Telephone (Doctor)", "Mobile No (Doctor)") for p_ in map(V.phone10, col(gs, c_)) if p_}
+    bills = {}
+    for b, ks in zip(gs["_bill"], keys):
+        bills.setdefault(b, set()).update(ks)
+    use = {}
+    for (d, u, _), ks in bills.items():
+        for k in ks:
+            use[(d, u, k)] = use.get((d, u, k), 0) + 1
+    decided = {}
+    for (d, u, bn), ks in bills.items():
+        isv = isc = False
+        for k in ks:
+            if use[(d, u, k)] > V.SHARED_MAX or (k.startswith("p:") and k[2:] in docph):
+                continue
+            e = cust.get((d, u, k))
+            if e:
+                isv, isc = isv or e["v"], isc or e["c"]
+        decided[(d, u, bn)] = True if isv and not isc else False if isc and not isv else None
+    def is_vow(b, d, u, docname):
+        cd = decided.get(b) if b is not None else None
+        return V.doctor_matches(docname, vdocs.get((d, u), ())) if cd is None else cd
+    gs = gs[[not is_vow(b, d, u, dn) for b, d, u, dn in zip(gs["_bill"], gs["day"], gs["unit"], col(gs, "Doctor Name"))]]
+    gr = gr[[not is_vow(None, d, u, dn) for d, u, dn in zip(gr["day"], gr["unit"], col(gr, "Doctor Name"))]]
     return v, gs, gr
 
 
