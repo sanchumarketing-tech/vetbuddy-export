@@ -3878,22 +3878,25 @@ function callLeads_(ss, cfg, shift, opt) {
       });
     });
   } catch (err) { errs.push('Corefactor sheet: ' + String(err && err.message || err)); }
-  // Runo: the “RUNO Call Log Live” sheet, Live tab (newest rows at the bottom)
+  // Runo: the “RUNO Call Log Live” sheet — Live tab (today) and, after midnight, the bottom of Dump (yesterday). Incoming + missed calls.
   if (changed(RUNO_LIVE_ID, 'RUNO')) try {
-    var rs = SpreadsheetApp.openById(RUNO_LIVE_ID).getSheetByName('Live'), rl = rs ? rs.getLastRow() : 0;
-    if (rs && rl >= 2) {
+    var rbook = SpreadsheetApp.openById(RUNO_LIVE_ID), rtabs = [['Live', opt.all ? 8000 : 3000]];
+    if (dayStr(shift.start) !== dayStr(now)) rtabs.push(['Dump', 2500]);
+    rtabs.forEach(function (tb) {
+      var rs = rbook.getSheetByName(tb[0]), rl = rs ? rs.getLastRow() : 0;
+      if (!rs || rl < 2) return;
       var rw = rs.getLastColumn(), rc = cols(rs.getRange(1, 1, 1, rw).getValues()[0], { p: 'phone', t: 'call start date', ty: 'call type', tag: 'call tag',
         d: 'duration (in sec)', line: 'caller name', n: 'name' });
-      if (rc.p >= 0 && rc.t >= 0) {
-        var from = Math.max(2, rl - (opt.all ? 8000 : 3000));
-        rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
-          if (rc.ty >= 0 && !/incoming/i.test(clean_(r[rc.ty]))) return;
-          var det = [clean_(r[rc.tag]) || 'call', rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '', rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
-          var ln = rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '';
-          add(SRC.RUNO, parseLeadTime_(r[rc.t]), r[rc.p], rc.n >= 0 ? r[rc.n] : '', det, cityFromText_([ln]) || ln);
-        });
-      }
-    }
+      if (rc.p < 0 || rc.t < 0) return;
+      var from = Math.max(2, rl - tb[1]);
+      rs.getRange(from, 1, rl - from + 1, rw).getValues().forEach(function (r) {
+        var ty = rc.ty >= 0 ? clean_(r[rc.ty]) : '';
+        if (!/incoming|missed/i.test(ty)) return;
+        var ln = rc.line >= 0 ? clean_(r[rc.line]).replace(/^Sanchu\s+/i, '') : '';
+        var det = [/missed/i.test(ty) ? 'Missed' : (clean_(r[rc.tag]) || 'call'), ln, rc.d >= 0 && +r[rc.d] ? 'talk ' + talkText_(r[rc.d]) : ''].filter(Boolean).join(' · ');
+        add(SRC.RUNO, parseLeadTime_(r[rc.t]), r[rc.p], rc.n >= 0 ? r[rc.n] : '', det, cityFromText_([ln]) || ln);
+      });
+    });
   } catch (err) { errs.push('Runo sheet: ' + String(err && err.message || err)); }
   var props = PropertiesService.getDocumentProperties();
   if (errs.length) props.setProperty('CALLS_ERR', errs.join(' | ').slice(0, 300)); else props.deleteProperty('CALLS_ERR');
