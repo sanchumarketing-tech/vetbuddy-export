@@ -1,5 +1,5 @@
---print access check
-select calldesk.is_blocked('9999999999') as blocked_fn_ok
+--print old summary units
+select last_unit, count(*) from vetbuddy.sales_old_summary group by 1 order by 2 desc limit 30
 ;;
 with base as (
   select right(regexp_replace(client_phone, '\D', '', 'g'), 10) as phone, client_name, patient_name, species, breed, sale_date, item_name,
@@ -17,7 +17,7 @@ ph as (
   select phone,
          max(sale_date) as last_visit,
          max(sale_date) filter (where is_ear) as last_ear,
-         (array_agg(unit order by sale_date desc))[1] as last_unit,
+         (array_agg(unit order by sale_date desc) filter (where unit <> 'OTHER'))[1] as new_unit,
          (array_agg(client_name order by sale_date desc))[1] as customer,
          bool_or(unit = 'BLR') as any_blr,
          string_agg(distinct patient_name, ', ') filter (where sale_date >= current_date - 730 and species in ('Canine','Feline','Dog','cat')) as pets,
@@ -29,6 +29,16 @@ ph as (
   from base where phone ~ '^[6-9][0-9]{9}$'
   group by phone
 ),
+ph2 as (
+  select ph.*, coalesce(ph.new_unit, case
+           when o.last_unit ilike '%koramangala%' or o.last_unit ilike '%whitefield%' then 'BLR'
+           when o.last_unit ilike '%anna%' then 'ANNA NAGAR' when o.last_unit ilike '%adyar%' then 'ADYAR'
+           when o.last_unit ilike '%velachery%' then 'VELACHERY' when o.last_unit ilike '%neelangarai%' then 'NEELANGARAI'
+           when o.last_unit ilike '%palavakkam%' then 'PALAVAKKAM' when o.last_unit ilike '%coimbatore%' or o.last_unit ilike '%saibaba%' or o.last_unit ilike '%cbe%' then 'COIMBATORE'
+           else upper(o.last_unit) end) as last_unit,
+         coalesce(o.last_unit ilike '%koramangala%' or o.last_unit ilike '%whitefield%', false) as old_blr
+  from ph left join vetbuddy.sales_old_summary o on o.phone = ph.phone
+),
 t as (
   select *, case
     when last_ear between current_date - 120 and current_date - 30 then 1
@@ -36,9 +46,9 @@ t as (
     when ear_breed and last_visit >= current_date - 730 then 3
     when pet_12m then 4
     when last_visit >= current_date - 1095 then 5 else 6 end as tier
-  from ph
+  from ph2
   where last_unit in ('ADYAR','NEELANGARAI','PALAVAKKAM','ANNA NAGAR','VELACHERY','COIMBATORE')
-    and not any_blr
+    and not any_blr and not old_blr
     and (last_ear is null or last_ear < current_date - 30)
     and not calldesk.is_blocked(phone)
 )
