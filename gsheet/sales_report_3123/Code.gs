@@ -557,7 +557,8 @@ function writeExceptions_(ss, up) {
   put([['Item', 'Value'],
        ['VOW invoices in Vetbuddy', s.vowInvoices === undefined ? '-' : s.vowInvoices],
        ['VOW sales - Vetbuddy', s.vowVb === undefined ? '-' : s.vowVb],
-       ['VOW sales - Gofrugal (PO No = VOW, report 3123)', s.vowGfId === undefined ? '-' : s.vowGfId],
+       ['VOW sales - Gofrugal (1st check: PO No = VOW)', s.vowGfId === undefined ? '-' : s.vowGfId],
+       ['VOW sales - Gofrugal (2nd check: customer phone = Vetbuddy VOW customer same day)', s.vowGfName === undefined ? '-' : s.vowGfName],
        ['Gofrugal returns - total (deducted)', s.gfrTotal === undefined ? '-' : s.gfrTotal],
        ['Gofrugal returns - of which VOW', s.gfrTotal === undefined ? '-' : (s.vowGfrId || 0) + (s.vowGfrName || 0)]], { hdr: true, amtCol: 2 });
   title('Gofrugal doctor names auto-corrected to a VOW doctor (same clinic, same day)');
@@ -635,7 +636,7 @@ function writeHowItWorks() {
     ['Vetbuddy - which VOW unit', 'The VOW unit comes from the billed clinic (Settings > Clinic map, column F): Coimbatore / Saibaba -> CBE VET ON WHEELS, Madurai -> MADURAI VET ON WHEELS, Trichy -> TRICHY VET ON WHEELS, all Chennai clinics -> CH VET ON WHEELS. Other invoices of the same pet that have no VOW item stay with the clinic.'],
     ['Adding a unit', 'Settings sheet, columns N:O, has the 4 steps: add the unit name (A:B), map the clinic keyword and VOW unit (D:F), type its AOP, then Sales Report > Re-apply Vet on Wheels split.'],
     ['Gofrugal layouts', 'Both Gofrugal export layouts are accepted: totals row at the bottom, or totals row directly under the header.'],
-    ['Gofrugal - VOW', 'A Gofrugal bill is Vet on Wheels when its "PO No" in report 3123 contains VOW (e.g. VOW, vow madurai). It goes to the VOW unit of its outlet (Settings D:F). (Until 15 Dec 2026 the same-doctor rule was used.)'],
+    ['Gofrugal - VOW', 'A Gofrugal bill (report 3123) is Vet on Wheels when 1) its "PO No" contains VOW (e.g. VOW, vow madurai), or 2) if not, a phone on the bill (Telephone / Phone1 / Mobile / Mobile2) is the Vetbuddy phone of a customer who that same day at that unit has only Vet on Wheels invoices. A phone used on more than 3 bills that day is ignored; a customer with both VOW and clinic invoices stays with the clinic. The phone check needs the Vetbuddy file in the same upload. The bill goes to the VOW unit of its outlet (Settings D:F).'],
     ['Doctor matching', '1) Doctor code (P0xxxx) in the Gofrugal doctor name = exact match. 2) Otherwise the name is auto-corrected for spelling against that day\'s VOW doctors of that clinic (e.g. "vamshi dr" -> Bandi Vamsi Krishna). 3) Settings > Doctor names always wins: type the Gofrugal name and the code, or NONE to stop a match.'],
     ['Gofrugal-only upload', 'If only Gofrugal files are uploaded, the VOW doctors saved from earlier Vetbuddy uploads are used.'],
     ['#', '4. SUMMARY NUMBERS'],
@@ -716,6 +717,7 @@ function CoreFactory() {
     }
     return null;
   }
+  function phone10(x) { var d = String(isNum(x) ? Math.round(x) : trim(x)).replace(/\D/g, ''); return d.length >= 10 && /[6-9]/.test(d.charAt(d.length - 10)) ? d.slice(-10) : ''; }
   function isAmt(x) { return isNum(x) || (trim(x) !== '' && !isNaN(Number(String(x).replace(/,/g, '')))); }
   function toDate(s) { return new Date(EPOCH + Math.round(s) * DAY); }
   function serial(y, m, d) { return Math.round((Date.UTC(y, m - 1, d) - EPOCH) / DAY); }
@@ -816,14 +818,14 @@ function CoreFactory() {
     var h = findRow(aoa, 'Sr No.');
     if (h < 0) throw new Error('This is not the Vetbuddy "Sales by plan item" report.');
     var c = colMap(aoa[h], ['Sr No.', 'Date', 'Invoice #', 'Services and Goods', 'Doctor', 'Billed Clinic', 'Net Sales', 'Net Return'], 'Vetbuddy');
-    var lines = [], footer = null, count = null;
+    var lines = [], footer = null, count = null, cph = optCol(aoa[h], ['Primary Phone', 'Phone', 'Mobile']);
     for (var i = 0; i < h; i++) { var m = trim(aoa[i] && aoa[i][0]).match(/Search Result\s*\((\d+)\)/i); if (m) count = +m[1]; }
     for (i = h + 1; i < aoa.length; i++) {
       var r = aoa[i] || [];
       if (low(r[0]) === 'total') { footer = num(r[c['Net Sales']]) - num(r[c['Net Return']]); break; }
       if (!isNum(r[c['Sr No.']]) || !isNum(r[c['Date']])) continue;
       lines.push({ date: Math.floor(r[c['Date']]), inv: trim(r[c['Invoice #']]), item: r[c['Services and Goods']], doc: trim(r[c['Doctor']]),
-                   clinic: trim(r[c['Billed Clinic']]), amt: num(r[c['Net Sales']]) - num(r[c['Net Return']]) });
+                   clinic: trim(r[c['Billed Clinic']]), amt: num(r[c['Net Sales']]) - num(r[c['Net Return']]), phone: cph >= 0 ? phone10(r[cph]) : '' });
     }
     return { lines: lines, footer: footer, count: count };
   }
@@ -838,6 +840,7 @@ function CoreFactory() {
     if (ca < 0) throw new Error('Gofrugal sales report: column "Item Amt BeforeGST" not found. Please upload the report exactly as downloaded.');
     var c = colMap(aoa[h], ['Outlet Name', 'Bill Dt.', 'Bill No'], 'Gofrugal 3123');
     var cd = optCol(aoa[h], ['Doc Name(During Billing)', 'Doctor Name']);
+    var cps = ['Telephone', 'Phone1', 'Mobile No/SMS Alerts', 'Mobile2'].map(function (n) { return optCol(aoa[h], [n]); }).filter(function (j) { return j >= 0; });
     var lines = [], footer = null;
     for (var i = h + 1; i < aoa.length; i++) {
       var r = aoa[i] || [];
@@ -847,7 +850,8 @@ function CoreFactory() {
       if (d === null) continue;
       var p = trim(r[po]);
       lines.push({ date: d, outlet: trim(r[c['Outlet Name']]), doc: cd >= 0 ? trim(r[cd]) : '', amt: num(r[ca]),
-                   bill: trim(r[c['Bill No']]), po: p, vow: /vow/i.test(p) });
+                   bill: trim(r[c['Bill No']]), po: p, vow: /vow/i.test(p),
+                   phones: cps.map(function (j) { return phone10(r[j]); }).filter(function (x, k, a) { return x && a.indexOf(x) === k; }) });
     }
     return { lines: lines, footer: footer, kind: '3123' };
   }
@@ -876,7 +880,7 @@ function CoreFactory() {
     var aliases = aliasMap(settings);
     var out = { vbDaily: {}, gfDaily: {}, gfrDaily: {}, vbRange: null, gfRange: null, gfrRange: null, vowDoctors: [], checks: [], unmapped: {},
                 nameMatches: {}, possibleMisses: {}, stats: {}, vowVbInv: [], vowGfBills: [] };
-    var vbAgg = {}, gfAgg = {};
+    var vbAgg = {}, gfAgg = {}, vbPhone = {};
     function addTo(map, d, u, a) { var k = d + '|' + u; map[k] = (map[k] || 0) + a; }
     function range(lines) { if (!lines.length) return null; var a = Infinity, b = -Infinity; lines.forEach(function (l) { if (l.date < a) a = l.date; if (l.date > b) b = l.date; }); return [a, b]; }
     var vowDocsByDay = {}; // date|unit -> [{id,name,toks}]
@@ -902,6 +906,13 @@ function CoreFactory() {
         } else addTo(out.vbDaily, l.date, cu.unit, l.amt);
       });
       out.vbRange = range(vb.lines);
+      // 15 Dec 2026: customers' phones per day + unit, VOW and/or clinic invoice (2nd check for Gofrugal bills)
+      vb.lines.forEach(function (l) {
+        var cu = clinicUnit(l.clinic, settings);
+        if (!cu || !l.phone) return;
+        var k = l.date + '|' + cu.unit + '|' + l.phone, e = vbPhone[k] || (vbPhone[k] = { v: false, c: false });
+        if (vowInv[l.inv]) e.v = true; else e.c = true;
+      });
       out.vowVbInv = Object.keys(vbAgg).map(function (k) { return vbAgg[k]; });
       Object.keys(vowDocsByDay).forEach(function (k) { var p = k.split('|'); vowDocsByDay[k].forEach(function (x) { out.vowDoctors.push([+p[0], p[1], x.id, x.name]); }); });
       out.stats.vbLines = vb.lines.length; out.stats.vbTotal = vbTotal; out.stats.vbFooter = vb.footer; out.stats.vbCount = vb.count;
@@ -918,8 +929,36 @@ function CoreFactory() {
       var inG = (out.gfRange && d >= out.gfRange[0] && d <= out.gfRange[1]) || (out.gfrRange && d >= out.gfrRange[0] && d <= out.gfrRange[1]);
       if (inG && !(out.vbRange && d >= out.vbRange[0] && d <= out.vbRange[1])) addVowDoc(d, trim(r[1]).toUpperCase(), trim(r[2]), trim(r[3]));
     });
-    var vowBills = {};   // outlet|bill no of 3123 bills with PO No = VOW (for returns of those bills)
-    if (gf) gf.lines.forEach(function (l) { if (l.vow) vowBills[low(l.outlet) + '|' + low(l.bill)] = 1; });
+    // 15 Dec 2026: a 3123 bill is VOW when
+    //   1st check: its PO No contains VOW, or
+    //   2nd check (only when the PO No does not say VOW): a phone on the bill belongs to a customer who, on the SAME day at the
+    //   SAME unit, has ONLY Vet on Wheels invoices in Vetbuddy. A phone on more than 3 bills of that outlet that day (shared /
+    //   clinic number) is not used; a customer with both VOW and clinic invoices that day stays with the clinic.
+    var vowBills = {};   // outlet|bill no -> 'PO' | 'Phone' (also used for returns of those bills)
+    if (gf) {
+      var billPh = {}, phUse = {};
+      gf.lines.forEach(function (l) {
+        var bk = l.date + '|' + low(l.outlet) + '|' + low(l.bill), b = billPh[bk] || (billPh[bk] = { po: false, ph: {}, l: l });
+        if (l.vow) b.po = true;
+        (l.phones || []).forEach(function (p) { b.ph[p] = 1; });
+      });
+      Object.keys(billPh).forEach(function (bk) { var b = billPh[bk]; Object.keys(b.ph).forEach(function (p) { var k = b.l.date + '|' + low(b.l.outlet) + '|' + p; phUse[k] = (phUse[k] || 0) + 1; }); });
+      Object.keys(billPh).forEach(function (bk) {
+        var b = billPh[bk], l = b.l, cu = clinicUnit(l.outlet, settings), how = '';
+        if (b.po) how = 'PO';
+        else if (cu) {
+          var v = false, c = false;
+          Object.keys(b.ph).forEach(function (p) {
+            if (phUse[l.date + '|' + low(l.outlet) + '|' + p] > 3) return;
+            var e = vbPhone[l.date + '|' + cu.unit + '|' + p];
+            if (e) { v = v || e.v; c = c || e.c; }
+          });
+          if (v && !c) how = 'Phone';
+        }
+        if (how) vowBills[low(l.outlet) + '|' + low(l.bill)] = how;
+      });
+      gf.lines.forEach(function (l) { l.vowBy = vowBills[low(l.outlet) + '|' + low(l.bill)] || ''; });
+    }
     function runGF(lines, daily, label) {
       var total = 0, vowId = 0, vowName = 0;
       lines.forEach(function (l) {
@@ -927,12 +966,13 @@ function CoreFactory() {
         total += l.amt;
         if (!cu) { out.unmapped[label + ': ' + l.outlet] = (out.unmapped[label + ': ' + l.outlet] || 0) + l.amt; return; }
         // 15 Dec 2026: sales follow the PO No (VOW) of report 3123; a return follows its sold bill when that bill is a VOW bill
-        var poVow = label === 'Gofrugal' ? !!l.vow : !!(l.sold && vowBills[low(l.outlet) + '|' + low(l.sold)]);
+        var by = label === 'Gofrugal' ? l.vowBy : (l.sold ? vowBills[low(l.outlet) + '|' + low(l.sold)] || '' : ''), poVow = !!by;
         if (label === 'Gofrugal' || poVow) {
           if (poVow) {
-            addTo(daily, l.date, cu.vow, l.amt); vowId += l.amt;
+            addTo(daily, l.date, cu.vow, l.amt);
+            if (by === 'PO') vowId += l.amt; else vowName += l.amt;
             var pk = label + '|' + l.date + '|' + l.outlet + '|' + l.bill, pg = gfAgg[pk] ||
-              (gfAgg[pk] = [l.date, label === 'Gofrugal' ? 'Sale' : 'Return', l.bill, l.outlet, cu.unit, cu.vow, l.doc, label === 'Gofrugal' ? 'PO No: ' + l.po : 'Sold bill is VOW', 'PO No', 0]);
+              (gfAgg[pk] = [l.date, label === 'Gofrugal' ? 'Sale' : 'Return', l.bill, l.outlet, cu.unit, cu.vow, l.doc, label === 'Gofrugal' ? (by === 'PO' ? 'PO No: ' + l.po : 'Customer phone = Vetbuddy VOW customer') : 'Sold bill is VOW', by === 'PO' ? 'PO No' : 'Phone match', 0]);
             pg[9] += l.amt;
           } else addTo(daily, l.date, cu.unit, l.amt);
           return;
