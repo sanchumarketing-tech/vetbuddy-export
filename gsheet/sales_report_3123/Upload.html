@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #222; margin: 14px; }
+  .drop { border: 2px dashed #8EA9DB; border-radius: 10px; padding: 22px; text-align: center; background: #F3F6FC; cursor: pointer; }
+  .drop.over { background: #DDE7F7; }
+  .file { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: #F2F2F2; }
+  .ok { color: #006100; } .bad { color: #C00000; } .muted { color: #777; font-size: 12px; }
+  button { background: #1F3864; color: #fff; border: 0; border-radius: 6px; padding: 10px 18px; font-size: 14px; cursor: pointer; }
+  button:disabled { background: #9AA7BF; cursor: default; }
+  #log { margin-top: 10px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<? if (isWeb) { ?><h2 style="color:#1F3864;margin:0 0 12px">Sanchu Daily Sales Report - Upload</h2><? } ?>
+  <div id="drop" class="drop">
+    <b>Click here or drop the downloaded files</b><br>
+    <span class="muted">Vetbuddy "Sales by plan item" + Gofrugal 3123 "Sales Detail - Customer Itemwise" + Gofrugal 3126 "Sales Return Detail - Itemwise" (any order, as downloaded)</span>
+    <input id="pick" type="file" multiple accept=".xls,.xlsx,.csv" style="display:none">
+  </div>
+  <div id="files"></div>
+  <p class="muted">Upload the current month to update the report. To redo or add an older month, upload that month's files - only those dates are replaced.</p>
+  <button id="go" disabled>Update report</button>
+  <button id="undo" style="background:#C00000;margin-left:10px">Undo last upload</button>
+  <div id="log"></div>
+
+<script>
+var Core = (<?!= coreSrc ?>)();
+var IS_WEB = <?= isWeb ?>, SHEET_URL = '<?= sheetUrl ?>';
+var picked = { VB: null, GF: null, GFR: null };
+
+function el(id) { return document.getElementById(id); }
+function log(t, cls) { el('log').innerHTML = '<span class="' + (cls || '') + '">' + t + '</span>'; }
+function show() {
+  var h = '';
+  [['VB', 'Vetbuddy sales'], ['GF', 'Gofrugal sales'], ['GFR', 'Gofrugal sales return']].forEach(function (p) {
+    var f = picked[p[0]];
+    h += '<div class="file">' + p[1] + ': ' + (f ? '<span class="ok">&#10004; ' + f.name + '</span> <span class="muted">(' + f.lines + ' lines, ' + f.range + ')</span>'
+                                              : '<span class="muted">not selected</span>') + '</div>';
+  });
+  el('files').innerHTML = h;
+  el('go').disabled = !(picked.VB || picked.GF || picked.GFR);
+}
+function readFile(file) {
+  return new Promise(function (resolve, reject) {
+    var fr = new FileReader();
+    fr.onload = function (e) {
+      try {
+        // CSV: keep text as typed (no US-style date guessing); the report code reads dd-mm-yyyy dates itself
+        var wb = XLSX.read(new Uint8Array(e.target.result), /\.csv$/i.test(file.name) ? { type: 'array', raw: true } : { type: 'array' });
+        var ws = wb.Sheets[wb.SheetNames[0]];
+        resolve(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' }));
+      } catch (err) { reject(err); }
+    };
+    fr.onerror = function () { reject(new Error('Could not read ' + file.name)); };
+    fr.readAsArrayBuffer(file);
+  });
+}
+function handle(files) {
+  log('Reading files...');
+  var jobs = Array.prototype.map.call(files, function (f) {
+    return readFile(f).then(function (aoa) {
+      var t = Core.detect(aoa);
+      if (!t) throw new Error(f.name + ' is not a Vetbuddy sales, Gofrugal sales or Gofrugal sales return report.');
+      var x = t === 'VB' ? Core.extractVB(aoa) : t === 'GF' ? Core.extractGF(aoa) : Core.extractGFR(aoa);
+      if (!x.lines.length && t !== 'GFR') throw new Error(f.name + ' has no sales lines.');
+      var a = Infinity, b = -Infinity;
+      x.lines.forEach(function (l) { if (l.date < a) a = l.date; if (l.date > b) b = l.date; });
+      picked[t] = { name: f.name, data: x, lines: x.lines.length, range: x.lines.length ? Core.fmtDate(a) + ' to ' + Core.fmtDate(b) : 'no returns', from: x.lines.length ? a : null, to: x.lines.length ? b : null };
+    });
+  });
+  Promise.all(jobs).then(function () { log(''); show(); }).catch(function (e) { show(); log(e.message, 'bad'); });
+}
+el('drop').onclick = function () { el('pick').click(); };
+el('pick').onchange = function (e) { handle(e.target.files); };
+el('drop').ondragover = function (e) { e.preventDefault(); el('drop').className = 'drop over'; };
+el('drop').ondragleave = function () { el('drop').className = 'drop'; };
+el('drop').ondrop = function (e) { e.preventDefault(); el('drop').className = 'drop'; handle(e.dataTransfer.files); };
+
+el('go').onclick = function () {
+  if (!picked.VB && !confirm('Vetbuddy file not selected. Vet on Wheels for Gofrugal will use the Vetbuddy data uploaded earlier. Continue?')) return;
+  if (!picked.GF && !confirm('Gofrugal sales file not selected. Gofrugal sales for these dates will stay as they were. Continue?')) return;
+  if (!picked.GFR && !confirm('Gofrugal sales return file not selected. Returns for these dates will stay as they were. Continue?')) return;
+  el('go').disabled = true;
+  log('Working... (do not close this window)');
+  var gf = picked.GF, gr = picked.GFR;
+  var from = Math.min(gf && gf.from ? gf.from : Infinity, gr && gr.from ? gr.from : Infinity), to = Math.max(gf && gf.to ? gf.to : 0, gr && gr.to ? gr.to : 0);
+  google.script.run.withFailureHandler(fail).withSuccessHandler(function (ctx) {
+    try {
+      var up = Core.process(picked.VB ? picked.VB.data : null, gf ? gf.data : null, ctx.settings, ctx.vowDocs, gr ? gr.data : null);
+      google.script.run.withFailureHandler(fail).withSuccessHandler(function (res) {
+        log((res.ok ? '<span class="ok">&#10004; Done.</span> ' : '<span class="bad">Done, but some checks need a look (see Exceptions sheet).</span> ') +
+            'Summary now shows ' + res.month + ' up to ' + res.upto + '.<br><br>' +
+            (IS_WEB ? '<a href="' + SHEET_URL + '" target="_blank"><button>Open the report</button></a>' : '<button onclick="google.script.host.close()">Close</button>'));
+      }).saveUpload(up);
+    } catch (e) { fail(e); }
+  }).getContext(isFinite(from) ? from : null, to || null);
+};
+el('undo').onclick = function () {
+  if (!confirm('Undo the last upload? The report goes back to how it was before that upload (one step).')) return;
+  el('undo').disabled = true; log('Undoing...');
+  google.script.run.withFailureHandler(function (e) { el('undo').disabled = false; fail(e); }).withSuccessHandler(function (r) {
+    el('undo').disabled = false; log(r.msg, r.ok ? 'ok' : 'bad');
+  }).undoLastUpload();
+};
+function fail(e) { el('go').disabled = false; log('Error: ' + (e && e.message ? e.message : e), 'bad'); }
+show();
+</script>
+</body>
+</html>
