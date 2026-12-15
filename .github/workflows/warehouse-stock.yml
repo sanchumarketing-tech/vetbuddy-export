@@ -1,14 +1,14 @@
-name: Warehouse sheet - 3434 stock to DATA_PASTE + mail
+name: Warehouse sheet - 3434 stock to DATA_PASTE
 
 # 15 Dec 2026. Every day: Gofrugal 3434 (stock as on today, 9 AM) + transfers -> DATA_PASTE of
-# WAREHOUSE SHEET MASTER.xlsx (dataanalyst OneDrive) -> mail with links to WH_MAIL_TO by 10 AM.
+# WAREHOUSE SHEET MASTER.xlsx (dataanalyst OneDrive). Notification: Claude scheduled task push (~9:15 AM).
 # Started by hub-catchup.yml (cron-job.org 8:00 AM IST) with wait_until=09:00; the 10:00 AM catch-up and
 # GitHub's own timer are backups - a "done" marker in SharePoint stops a second run on the same day.
 on:
   workflow_dispatch:
     inputs:
       wait_until: {description: "Wait until this IST time first (HH:MM, empty = now)", default: ""}
-      dry: {description: "Test: update a copy, no mail", type: boolean, default: false}
+      dry: {description: "Test: update a copy", type: boolean, default: false}
       force: {description: "Run even if already done today", type: boolean, default: false}
   schedule:
     - cron: "33 3 * * *"   # 9:03 AM IST backup
@@ -35,9 +35,6 @@ jobs:
           GOFRUGAL_USER: ${{ secrets.GOFRUGAL_USER }}
           GOFRUGAL_PASS: ${{ secrets.GOFRUGAL_PASS }}
           GOFRUGAL_URL: ${{ vars.GOFRUGAL_URL }}
-          GMAIL_USER: ${{ vars.GMAIL_USER || 'sanchumarketing@gmail.com' }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          WH_MAIL_TO: ${{ vars.WH_MAIL_TO || 'boologapandian@sanchu.co.in' }}
           OUTPUT_DIR: ${{ runner.temp }}/wh
           WAIT_UNTIL: ${{ inputs.wait_until || '' }}
           DRY: ${{ inputs.dry && 'true' || '' }}

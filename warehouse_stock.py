@@ -10,12 +10,11 @@ Every morning at 9:00 AM IST:
      "Madhavaram-Closing Stock" (Sanchu Warehouse). Only rows 6+ are rewritten; every other sheet keeps
      its formulas. In transit = Transfer Out lines (from the 1st of last month) not covered by a later
      Transfer In of the same item at that unit (first in, first out), transfers of the last 10 days.
-  4. A mail with the links goes to WH_MAIL_TO (Gmail SMTP, secret GMAIL_APP_PASSWORD).
+  4. A "done" marker is written; a Claude scheduled task (about 9:15 AM) pushes a notification to the phone.
 Logs: counts only.
 """
-import base64, csv, datetime as dt, io, json, logging, os, smtplib, sys, time
+import base64, csv, datetime as dt, io, json, logging, os, sys, time
 from collections import defaultdict
-from email.mime.text import MIMEText
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -31,7 +30,6 @@ WB_URL = os.environ.get("WB_URL") or ("https://sanchuhospital-my.sharepoint.com/
                                        "sourcedoc=%7B5292D2E1-237D-4AA3-B524-FB8B165B91FA%7D&file=14.12.26.1xlsx%201.xlsx&action=default&mobileredirect=true")
 STORE_SITE = os.environ.get("SP_CALLLOG_SITE_URL") or "https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in"
 STORE_FOLDER = os.environ.get("WH_FOLDER", "Sanchu Reports/Warehouse Stock")
-MAIL_TO = [x.strip() for x in os.environ.get("WH_MAIL_TO", "boologapandian@sanchu.co.in").split(",") if x.strip()]
 OUT = Path(os.environ.get("OUTPUT_DIR", "out")); OUT.mkdir(parents=True, exist_ok=True)
 # DATA_PASTE blocks, in sheet order: (label, Gofrugal outlet). Each unit = 4 columns (closing item/qty, in-transit item/qty).
 UNITS = [("Adyar", "Sanchu Adyar"), ("Anna", "Sanchu Anna Nagar"), ("Neela", "Sanchu Neelangarai"), ("Vela", "Sanchu Velachery"),
@@ -181,42 +179,12 @@ def main():
     log.info("DATA_PASTE updated: %d rows", n)
     wb_link = it.get("webUrl", WB_URL)
 
-    # ---- mail
-    pw = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())          # app passwords are shown with spaces
-    user = "".join(os.environ.get("GMAIL_USER", "").split()) or "sanchumarketing@gmail.com"
-    log.info("mail login: %s, password %d characters%s", user, len(pw), "" if pw.isascii() else " (has non-English characters!)")
-    body = (f"Hi,\n\nThe Warehouse sheet is updated with Gofrugal stock as on {today:%d-%b-%Y} {now:%I:%M %p}.\n\n"
-            f"Warehouse sheet: {wb_link}\n\n"
-            f"Gofrugal 3434 Current Stock (raw): {links.get(next(iter(links)), '')}\n"
-            f"Folder with today's files: {drive.get('webUrl', '')}/{quote(folder)}\n\n"
-            "DATA_PASTE: closing stock (qty > 0) and in-transit transfers (sent from the Warehouse, not yet received) per unit, "
-            "and Madhavaram closing stock.\n\n- Sanchu Reports (automatic)")
+    # ---- done marker (the notification is a Claude push, sent by a Claude scheduled task that checks this run)
     if dry:
-        log.info("DRY: no mail, no done-marker"); return
-    if not pw:
-        raise RuntimeError("GMAIL_APP_PASSWORD not set - sheet updated but mail not sent")
-    msg = MIMEText(body); msg["Subject"] = f"Warehouse stock sheet updated - {today:%d-%b-%Y} {now:%I:%M %p}"
-    msg["From"] = user; msg["To"] = ", ".join(MAIL_TO)
-    err = None
-    for attempt in range(4):   # Gmail sometimes drops the first connection: retry, 465 (SSL) then 587 (STARTTLS)
-        try:
-            if attempt % 2 == 0:
-                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as m:
-                    m.login(user, pw); m.sendmail(user, MAIL_TO, msg.as_string())
-            else:
-                with smtplib.SMTP("smtp.gmail.com", 587, timeout=60) as m:
-                    m.ehlo(); m.starttls(); m.ehlo(); m.login(user, pw); m.sendmail(user, MAIL_TO, msg.as_string())
-            err = None; break
-        except smtplib.SMTPAuthenticationError as e:
-            raise RuntimeError("Gmail refused the login - check GMAIL_APP_PASSWORD (16-letter app password) and GMAIL_USER") from e
-        except Exception as e:  # noqa: BLE001
-            err = e; log.warning("mail attempt %d failed: %s", attempt + 1, type(e).__name__); time.sleep(10 * (attempt + 1))
-    if err:
-        raise err
-    log.info("mail sent to %d recipient(s)", len(MAIL_TO))
-    mk = OUT / "done.txt"; mk.write_text(now.isoformat())
+        log.info("DRY: no done-marker"); return
+    mk = OUT / "done.txt"; mk.write_text(f"{now.isoformat()} rows={n}")
     vs.sp_ensure_folder(h, drive["id"], f"{STORE_FOLDER}/_done"); vs.sp_put_file(h, drive["id"], mk, marker)
-
+    log.info("WAREHOUSE SHEET UPDATED %s %s IST - %d rows", today, now.strftime("%H:%M"), n)
 
 if __name__ == "__main__":
     main()
