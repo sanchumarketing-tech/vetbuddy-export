@@ -9,7 +9,7 @@ Every morning at 9:00 AM IST:
      "<Unit> Intransit TO" (item, qty sent from the Warehouse and not yet received), then
      "Madhavaram-Closing Stock" (Sanchu Warehouse). Only rows 6+ are rewritten; every other sheet keeps
      its formulas. In transit = Transfer Out lines (from the 1st of last month) not covered by a later
-     Transfer In of the same item at that unit (first in, first out).
+     Transfer In of the same item at that unit (first in, first out), transfers of the last 10 days.
   4. A mail with the links goes to WH_MAIL_TO (Gmail SMTP, secret GMAIL_APP_PASSWORD).
 Logs: counts only.
 """
@@ -104,7 +104,7 @@ def main():
     s = G.Session(); s.login()
     log.info("downloading 3434 (as on %s, %s IST)", today, now.strftime("%H:%M"))
     stock_txt = s.export_csv((3434, "Current Stock (As On Date)"), today, today)
-    first = (today.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+    first = today - dt.timedelta(days=int(os.environ.get("WH_TRANSIT_DAYS", "10")))   # transfers older than this are taken as received
     to_txt = s.export_csv((30000005, "Transfer Out - Item Wise"), first, today)
     ti_txt = s.export_csv((30000004, "Transfer In - Item Wise"), first, today)
     stock, to_rows, ti_rows = table(stock_txt), table(to_txt), table(ti_txt)
@@ -171,6 +171,12 @@ def main():
         if r.status_code >= 400:
             raise RuntimeError(f"writing DATA_PASTE rows {a}-{b} failed ({r.status_code}): {r.text[:300]}")
     requests.post(f"{base}/application/calculate", headers=hw, json={"calculationType": "Full"}, timeout=300)
+    for wsn in ("DATA_PROCESSING", "DATA_SUMMARY & SNAP SHOT"):   # sanity: formula errors after the update (log only)
+        v = requests.get(f"{base}/worksheets/{quote(wsn)}/usedRange(valuesOnly=true)?$select=values", headers=hw, timeout=300)
+        if v.status_code < 400:
+            vals = v.json().get("values", [])
+            errs = sum(1 for row in vals for x in row if isinstance(x, str) and x.startswith("#"))
+            log.info("check %s: %d rows, %d error cells", wsn, len(vals), errs)
     requests.post(f"{base}/closeSession", headers=hw, timeout=60)
     log.info("DATA_PASTE updated: %d rows", n)
     wb_link = it.get("webUrl", WB_URL)
