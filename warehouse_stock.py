@@ -192,15 +192,29 @@ def main():
             "and Madhavaram closing stock.\n\n- Sanchu Reports (automatic)")
     if dry:
         log.info("DRY: no mail, no done-marker"); return
-    mk = OUT / "done.txt"; mk.write_text(now.isoformat())
-    vs.sp_ensure_folder(h, drive["id"], f"{STORE_FOLDER}/_done"); vs.sp_put_file(h, drive["id"], mk, marker)
     if not pw:
-        log.warning("GMAIL_APP_PASSWORD not set - mail not sent"); return
+        raise RuntimeError("GMAIL_APP_PASSWORD not set - sheet updated but mail not sent")
     msg = MIMEText(body); msg["Subject"] = f"Warehouse stock sheet updated - {today:%d-%b-%Y} {now:%I:%M %p}"
     msg["From"] = user; msg["To"] = ", ".join(MAIL_TO)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as m:
-        m.login(user, pw); m.sendmail(user, MAIL_TO, msg.as_string())
+    err = None
+    for attempt in range(4):   # Gmail sometimes drops the first connection: retry, 465 (SSL) then 587 (STARTTLS)
+        try:
+            if attempt % 2 == 0:
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as m:
+                    m.login(user, pw); m.sendmail(user, MAIL_TO, msg.as_string())
+            else:
+                with smtplib.SMTP("smtp.gmail.com", 587, timeout=60) as m:
+                    m.ehlo(); m.starttls(); m.ehlo(); m.login(user, pw); m.sendmail(user, MAIL_TO, msg.as_string())
+            err = None; break
+        except smtplib.SMTPAuthenticationError as e:
+            raise RuntimeError("Gmail refused the login - check GMAIL_APP_PASSWORD (16-letter app password) and GMAIL_USER") from e
+        except Exception as e:  # noqa: BLE001
+            err = e; log.warning("mail attempt %d failed: %s", attempt + 1, type(e).__name__); time.sleep(10 * (attempt + 1))
+    if err:
+        raise err
     log.info("mail sent to %d recipient(s)", len(MAIL_TO))
+    mk = OUT / "done.txt"; mk.write_text(now.isoformat())
+    vs.sp_ensure_folder(h, drive["id"], f"{STORE_FOLDER}/_done"); vs.sp_put_file(h, drive["id"], mk, marker)
 
 
 if __name__ == "__main__":
