@@ -1,0 +1,35 @@
+name: Gofrugal 3123 pull (encrypted)
+on:
+  workflow_dispatch:
+    inputs:
+      from: {default: "2026-12-01"}
+      to: {default: "2026-12-14"}
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install requests xlrd openpyxl pandas matplotlib "psycopg[binary]"
+      - env:
+          OUTPUT_DIR: ${{ runner.temp }}/x
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_LIBRARY: ${{ vars.SP_LIBRARY || 'Documents' }}
+          GOFRUGAL_USER: ${{ secrets.GOFRUGAL_USER }}
+          GOFRUGAL_PASS: ${{ secrets.GOFRUGAL_PASS }}
+          GOFRUGAL_URL: ${{ vars.GOFRUGAL_URL }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: python tools/gf3123_pull.py
+      - run: |
+          cd "${{ runner.temp }}/x"
+          git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm enc
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-gf3123
