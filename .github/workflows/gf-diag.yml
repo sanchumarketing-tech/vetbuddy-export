@@ -1,0 +1,24 @@
+name: Gofrugal unit diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      day: {default: "2026-12-14"}
+      unit: {default: "Madurai"}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install requests xlrd openpyxl pandas matplotlib "psycopg[binary]"
+      - env:
+          OUTPUT_DIR: ${{ runner.temp }}/x
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_LIBRARY: ${{ vars.SP_LIBRARY || 'Documents' }}
+          DAY: ${{ inputs.day }}
+          UNIT: ${{ inputs.unit }}
+        run: python tools/gf_diag.py
