@@ -23,6 +23,12 @@ jobs:
         run: |
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/adyar-daily.yml/dispatches" -f ref=main \
             && echo "started adyar-daily.yml" || echo "::warning::could not start adyar-daily.yml"
+      - name: Warehouse sheet (3434 stock at 9 AM, mail by 10 AM)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |   # 8:00 run waits until 9:00 IST; the 10:00 run is the catch-up (done-marker stops a repeat)
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/warehouse-stock.yml/dispatches" -f ref=main \
+            -f 'inputs[wait_until]=09:00' && echo "started warehouse-stock.yml" || echo "::warning::could not start warehouse-stock.yml"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |

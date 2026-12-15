@@ -1,0 +1,45 @@
+name: Warehouse sheet - 3434 stock to DATA_PASTE + mail
+
+# 15 Dec 2026. Every day: Gofrugal 3434 (stock as on today, 9 AM) + transfers -> DATA_PASTE of
+# WAREHOUSE SHEET MASTER.xlsx (dataanalyst OneDrive) -> mail with links to WH_MAIL_TO by 10 AM.
+# Started by hub-catchup.yml (cron-job.org 8:00 AM IST) with wait_until=09:00; the 10:00 AM catch-up and
+# GitHub's own timer are backups - a "done" marker in SharePoint stops a second run on the same day.
+on:
+  workflow_dispatch:
+    inputs:
+      wait_until: {description: "Wait until this IST time first (HH:MM, empty = now)", default: ""}
+      dry: {description: "Test: update a copy, no mail", type: boolean, default: false}
+      force: {description: "Run even if already done today", type: boolean, default: false}
+  schedule:
+    - cron: "33 3 * * *"   # 9:03 AM IST backup
+
+concurrency:
+  group: warehouse-stock
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install requests
+      - env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          GOFRUGAL_USER: ${{ secrets.GOFRUGAL_USER }}
+          GOFRUGAL_PASS: ${{ secrets.GOFRUGAL_PASS }}
+          GOFRUGAL_URL: ${{ vars.GOFRUGAL_URL }}
+          GMAIL_USER: ${{ vars.GMAIL_USER || 'sanchumarketing@gmail.com' }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          WH_MAIL_TO: ${{ vars.WH_MAIL_TO || 'boologapandian@sanchu.co.in' }}
+          OUTPUT_DIR: ${{ runner.temp }}/wh
+          WAIT_UNTIL: ${{ inputs.wait_until || '' }}
+          DRY: ${{ inputs.dry && 'true' || '' }}
+          FORCE: ${{ inputs.force && 'true' || '' }}
+        run: python warehouse_stock.py
