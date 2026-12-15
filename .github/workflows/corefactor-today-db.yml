@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: "0 5-15/2 * * *"   # 10:30 AM, 12:30, 2:30, 4:30, 6:30, 8:30 PM IST
   workflow_dispatch:
+    inputs:
+      day:
+        description: "Past day to load (YYYY-MM-DD); empty = today"
+        required: false
 
 jobs:
   run:
@@ -23,4 +27,5 @@ jobs:
           COREFACTOR_SESSIONID: ${{ secrets.COREFACTOR_SESSIONID }}
           COREFACTOR_BASE_URL: ${{ vars.COREFACTOR_BASE_URL || 'https://tw1.teleduce.corefactors.in' }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CF_DAY: ${{ inputs.day }}
         run: python tools/corefactor_today_db.py

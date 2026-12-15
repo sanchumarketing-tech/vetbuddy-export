@@ -22,7 +22,8 @@ log = logging.getLogger("vetbuddy")
 
 def main():
     cf.setup_logging()
-    day = dt.datetime.now(cf.IST).date()
+    import os
+    day = dt.date.fromisoformat(os.environ['CF_DAY']) if os.environ.get('CF_DAY') else dt.datetime.now(cf.IST).date()   # CF_DAY: a past day (gap fill)
     c = cf.Corefactor(cf.env("COREFACTOR_BASE_URL", "https://tw1.teleduce.corefactors.in"),
                       cf.env("COREFACTOR_SESSIONID", required=True))
     c.open_call_logs()
