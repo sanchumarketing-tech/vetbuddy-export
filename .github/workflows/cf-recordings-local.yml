@@ -2,7 +2,7 @@ name: Corefactor call recordings - agent folders (encrypted download)
 
 # Manual (15 Dec 2026). PER_AGENT newest answered calls per agent, talk >= MIN_TALK s, FROM..TO.
 # Files: calls/<agent>/<date HHMM>_<last4>_<talk>s.mp3 + index.xlsx, zipped and encrypted to tools/export_pub.pem,
-# kept 1 day as a run artifact. The log prints counts and agent names only.
+# pushed to branch tmp-calls (delete after pickup). The log prints counts and agent names only.
 on:
   workflow_dispatch:
     inputs:
@@ -10,6 +10,9 @@ on:
       to: {description: "To date (IST)", default: "2026-12-14"}
       per_agent: {description: "Calls per agent", default: "10"}
       min_talk: {description: "Minimum talk time (seconds)", default: "31"}
+
+permissions:
+  contents: write
 
 jobs:
   run:
@@ -46,11 +49,10 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt -in calls.zip -out calls.bin -pass file:k.txt
           openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/tools/export_pub.pem" -pkeyopt rsa_padding_mode:oaep -in k.txt -out key.enc
           ls -la calls.bin | awk '{print "encrypted size", $5}'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: calls-encrypted
-          path: |
-            ${{ runner.temp }}/out/calls.bin
-            ${{ runner.temp }}/out/key.enc
-          retention-days: 1
-          compression-level: 0
+      - name: Encrypted copy to a temporary branch
+        run: |
+          cd "${{ runner.temp }}/out"
+          git init -q tmp && cp calls.bin key.enc tmp/ && cd tmp
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "encrypted recordings"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-calls
