@@ -113,11 +113,13 @@ def main():
     closing = defaultdict(lambda: defaultdict(float))
     for r in stock:
         closing[r.get("OUTLET NAME", "").strip()][r.get("Item Name", "").strip()] += num(r.get("Closing Qty"))
-    cols = []
+    cols, counts = [], []
     for label, outlet in UNITS:
         cl = sorted_pairs({k: v for k, v in closing.get(outlet, {}).items() if v > 0}) if outlet else []
         it = sorted_pairs(pending_transfers(to_rows, ti_rows, outlet)) if outlet else []
         log.info("%-8s closing items %4d, in transit items %3d", label, len(cl), len(it))
+        if outlet:
+            counts += [len(cl), len(it)]
         cols += [cl, it]
     wh = sorted_pairs({k: v for k, v in closing.get(WAREHOUSE, {}).items() if v > 0})
     log.info("Madhavaram (Warehouse) closing items %d", len(wh)); cols.append(wh)
@@ -169,6 +171,27 @@ def main():
         if r.status_code >= 400:
             raise RuntimeError(f"writing DATA_PASTE rows {a}-{b} failed ({r.status_code}): {r.text[:300]}")
     requests.post(f"{base}/application/calculate", headers=hw, json={"calculationType": "Full"}, timeout=300)
+    # ---- Upload History: one row per DATA_PASTE update (header written once)
+    HIST = "Upload History"
+    hdr = ["Upload date & time (IST)", "Stock as on", "Source", "Rows pasted"] + \
+          [f"{l} {k}" for l, o in UNITS if o for k in ("closing items", "in-transit items")] + \
+          ["Madhavaram closing items", "Updated by", "Run"]
+    row = [now.strftime("%d-%m-%Y %H:%M"), f"{today:%d-%m-%Y} {now:%H:%M}", "Gofrugal 3434 + 30000005/30000004", n] + counts + \
+          [len(wh), "GitHub automation" + (" (test copy)" if dry else ""), os.environ.get("GITHUB_RUN_ID", "")]
+    u = requests.get(f"{base}/worksheets/{quote(HIST)}/usedRange(valuesOnly=true)?$select=rowCount,values", headers=hw, timeout=120)
+    if u.status_code < 400:
+        uj = u.json(); vals = uj.get("values") or [[]]
+        empty = all(str(x).strip() == "" for r_ in vals for x in r_)
+        nxt = 1 if empty else int(uj.get("rowCount") or 0) + 1
+        col_end = chr(ord("A") + len(hdr) - 1)
+        if empty:
+            requests.patch(f"{base}/worksheets/{quote(HIST)}/range(address='A1:{col_end}1')", headers=hw, json={"values": [hdr]}, timeout=120)
+            requests.patch(f"{base}/worksheets/{quote(HIST)}/range(address='A1:{col_end}1')/format/font", headers=hw, json={"bold": True}, timeout=60)
+            nxt = 2
+        r = requests.patch(f"{base}/worksheets/{quote(HIST)}/range(address='A{nxt}:{col_end}{nxt}')", headers=hw, json={"values": [row]}, timeout=120)
+        log.info("Upload History row %d written (%s)", nxt, r.status_code)
+    else:
+        log.warning("sheet '%s' not found - history not written", HIST)
     for wsn in ("DATA_PROCESSING", "DATA_SUMMARY & SNAP SHOT"):   # sanity: formula errors after the update (log only)
         v = requests.get(f"{base}/worksheets/{quote(wsn)}/usedRange(valuesOnly=true)?$select=values", headers=hw, timeout=300)
         if v.status_code < 400:
