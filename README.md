@@ -1,34 +1,196 @@
-# Sanchu Animal Hospital – daily report automation
+# Sanchu Animal Hospital – reports & calling automation
 
-Everything runs automatically in the cloud. Nobody's computer needs to be on.
-Each morning, scheduled jobs pull reports from **VetBuddy, Gofrugal, Corefactor and Runo**. They put them into:
-- **SharePoint / OneDrive**: daily files and the big master workbooks.
-- **Supabase**: the database used by the Call Desk website, the Teams bot and Power BI.
+**In one line:** every night robots collect yesterday's data (VetBuddy, Gofrugal, Corefactor, Runo, Meta leads). They save it to SharePoint and the database, and by morning the reports, WhatsApp pictures, Call Desk lists and MIS sheets are ready. **Nobody's computer needs to be on.**
 
-A **Google Sheet** (Daily Sales Report, Apps Script) then builds the 9 AM sales report and posts it to WhatsApp and Teams.
-
-*Last full update of this file: 19 Nov 2026.*
+*Last updated: 15 Dec 2026.* Sections 1 to 6 are pictures of how things flow. The detailed reference starts at "Files".
 
 ---
 
-## 0. Start here (handover / KT)
+## 1. The big picture
 
-### 0.1 The 5-minute picture
+```mermaid
+flowchart LR
+    subgraph SRC["📥 Where data comes from"]
+        VB["VetBuddy<br/>sales · appointments · reminders"]
+        GF["Gofrugal<br/>pharmacy bills"]
+        CF["Corefactor<br/>calls · Lead Box"]
+        RU["Runo<br/>calls"]
+        META["Meta Leads CRM<br/>(Google Sheet)"]
+    end
 
+    subgraph ROBOTS["🤖 Robots"]
+        GH["GitHub Actions<br/>(this repo, Python)"]
+        HOOK["Supabase function<br/>'corefactor' (live calls)"]
+        AS["Google Apps Script<br/>(inside the Google Sheets)"]
+    end
+
+    subgraph STORE["🗄 Where it is kept"]
+        SP["SharePoint / OneDrive<br/>daily files + Excel masters"]
+        DB["Supabase database<br/>(Call Desk, bot, Power BI)"]
+        GS["Google Sheets<br/>(MIS, calling sheets)"]
+    end
+
+    subgraph OUT["📤 What people see"]
+        WA["WhatsApp groups"]
+        TM["Teams chat + bot"]
+        CD["Call Desk website"]
+        MIS["MIS dashboards"]
+        CALL["Calling sheets<br/>(SM Calling, Night Shift)"]
+    end
+
+    VB --> GH
+    GF --> GH
+    CF --> GH
+    RU --> GH
+    CF -- "every call, within seconds" --> HOOK
+    GH --> SP
+    GH --> DB
+    HOOK --> DB
+    SP --> AS
+    META --> AS
+    GH -- "MIS Upload Hub" --> GS
+    AS --> GS
+    DB --> CD
+    GS --> MIS
+    GS --> CALL
+    AS --> WA
+    AS --> TM
+    GH -- "Green API" --> WA
 ```
-            SOURCES                      ROBOTS                          OUTPUTS
-  VetBuddy (sales, appointments,   ┐
-            reminders)             │   GitHub Actions             ┌─► SharePoint / OneDrive: daily files,
-  Gofrugal HQ (pharmacy 3111/3126) ├─► repo sanchumarketing-tech/ ├─►   master workbooks (Excel)
-  Corefactor (calls, Lead Box)     │   vetbuddy-export            └─► Supabase database (ykmgbuooksizjqsyfhut)
-  Runo (calls)                     ┘   (this repo, Python)                    │
-  Corefactor live push ──────────────► Supabase Edge Function "corefactor" ───┤
-                                                                               ├─► Call Desk website (Vercel "sanchu-calldesk")
-  SharePoint files ──► Google Sheet "Daily Sales Report" (Apps Script) ───────┼─► WhatsApp group (Green API) + Teams chat
-                                                                               └─► Teams bot "Sanchu Sales" (Edge Function "teams-bot")
+
+---
+
+## 2. One day, step by step (IST)
+
+GitHub often starts scheduled jobs hours late, so **cron-job.org** (a free online alarm clock) wakes our "starter" workflows at fixed times. Every job works on **yesterday**, so anything after midnight is fine.
+
+```mermaid
+flowchart TD
+    A["🌙 00:20 AM onwards<br/>cron-job.org wakes 'Morning start' (hourly until 7 AM)"] --> B{"Already started<br/>today?"}
+    B -- yes --> Z["stop (10 seconds)"]
+    B -- no --> C["Start all night robots together"]
+    C --> C1["VetBuddy sales + Gofrugal<br/>→ CRM Upload file, Vetbuddy Master, database"]
+    C --> C2["Corefactor calls (from the database)<br/>→ Call Log master + archive"]
+    C --> C3["Lead Box · Runo · Appointments (yesterday)"]
+    C1 --> H1["→ MIS Upload Hub<br/>(VetBuddy sales: Google Performance, SM Calling sheets)"]
+    C2 --> H2["→ MIS Upload Hub<br/>(calls: Calling MIS, SM Calling sheets)"]
+    C2 --> R["Reminder calls check"]
+    C3 --> R
+    R --> L["Call Desk: build today's call lists"]
+    C1 --> D["Deceased pets list"]
+
+    G["⏳ Gofrugal not synced yet?<br/>'Gofrugal retry' every 30 min, 2:30–9:00 AM"] -.-> C1
+
+    L --> M1["☀️ 6:00–7:55 AM: Adyar report built"]
+    M1 --> M2["📲 8:00 AM WhatsApp<br/>• Sanchu Adyar – Daily: 3 pictures<br/>• Sanchu – The Strategists: 2 pictures × 7 units"]
+    M2 --> N["🔁 8:00 & 10:00 AM 'Hub catch-up'<br/>re-sends anything that did not go"]
+    N --> S["📊 9:00 AM Apps Script: Daily Sales Report<br/>→ WhatsApp picture + Teams picture"]
 ```
 
-### 0.2 Where everything lives
+**During the day**
+
+| Time (IST) | What happens |
+|---|---|
+| every few seconds | Corefactor sends each call to the database (live webhook) → Call Desk, "Corefactor live calls" sheet |
+| 10:30 AM – 8:30 PM, every 2 h | **Corefactor gap fill**: today's full Corefactor export → database (the live feed misses some agents' calls) |
+| 8:17 AM, 9:47 AM | Lab abnormal follow-up board |
+| 1:01 PM | Appointments so far today → sheet "Next day" |
+| 1:07, 6:07, 10:17 PM | Call Desk log → "Call Desk Log.xlsx" |
+| 11:47 PM | CRM / Gofrugal upload files → archives |
+
+---
+
+## 3. Calls: where each call ends up
+
+```mermaid
+flowchart LR
+    CF["☎ Corefactor"] -- "live webhook (seconds)" --> DB[("Supabase<br/>calldesk.calls")]
+    CF -- "export with the login session<br/>(gap fill every 2 h + night)" --> DB
+    DB --> CD["Call Desk website<br/>(marks a customer as called)"]
+    DB --> LIVE["Google Sheet<br/>'Corefactor live calls'<br/>(Today · Dump), every 5 min, 8 AM – 2 AM"]
+    DB --> MASTER["SharePoint<br/>'Backend Call Log Report.xlsx'"]
+    MASTER --> HUB["MIS Upload Hub"] --> MIS["Calling MIS ·<br/>SM Calling sheets"]
+
+    RU["☎ Runo"] -- "Runo integration" --> RLIVE["Google Sheet<br/>'RUNO Call Log Live'<br/>(Live = today, Dump = older)"]
+    RU -- "night robot" --> RMASTER["SharePoint 'Runo CallLog.xlsx'"]
+
+    LIVE --> NIGHT["Night Shift Calling sheet"]
+    RLIVE --> NIGHT
+```
+
+⚠ **The Corefactor login session expires now and then.** The gap-fill job then fails with *"Corefactor session has expired"*. Fix: sign in to Corefactor in a browser, copy the `sessionid` cookie, and update the GitHub secret **`COREFACTOR_SESSIONID`**. Then run *"Corefactor today -> Call Desk database"* (you can give it a past day to fill a gap).
+
+---
+
+## 4. Night Shift Calling sheet (6 PM – 2 AM)
+
+```mermaid
+flowchart TD
+    T["⏱ every minute, 6 PM – 2 AM<br/>(only reads a source sheet if it changed)"] --> M["Meta + WhatsApp leads<br/>from the Meta Leads CRM — from 6 PM"]
+    T --> C["Corefactor inbound<br/>('Corefactor live calls') — from 10 PM"]
+    T --> R["Runo inbound + missed<br/>('RUNO Call Log Live') — from 10 PM"]
+    M --> LL["📋 Live leads<br/>(one row per number per night,<br/>Source + City/unit + Campaign)"]
+    C --> LL
+    R --> LL
+    LL -- "agent fills the row, ticks ✔ Done" --> NEXT["Followup/Callback · Booked · Junk · Old leads"]
+    LL -- "already called on Corefactor (green)" --> CALLED["Called tab"]
+    LL -- "🕑 2 AM: whatever is left" --> DUMP["Dump tab (with the shift date)"]
+```
+
+- **Settings** (owner only): shift start **6:00 PM**, end **2:00 AM**. The end must be after 10 PM, or calls can't come in, and the sheet then shows a warning at the top of Live leads.
+- A missed night can be re-added: Apps Script editor → run `backfillCallsToDump` (date of the shift).
+- Code: `gsheet/night_shift/night_shift_calling.gs`. The sheet's live script can be edited by other people, so always **compare the live script with the repo before pasting** over it.
+
+---
+
+## 5. MIS Upload Hub
+
+```mermaid
+flowchart LR
+    subgraph AUTO["🤖 Uploaded by GitHub every night"]
+        A1["Corefactor call log (yesterday)"]
+        A2["VetBuddy sales by plan item (month to date)"]
+    end
+    subgraph HAND["🙋 Uploaded by the team (not automated)"]
+        B1["Meta ads report · Meta ad set report"]
+        B2["Google Ads campaign report"]
+        B3["WhatsApp broadcast report"]
+    end
+    AUTO --> HUB["MIS Upload Hub<br/>(Google Sheet + web app)"]
+    HAND --> HUB
+    HUB --> M1["Calling MIS · SM Calling sheets"]
+    HUB --> M2["Google Performance"]
+    HUB --> M3["Meta Optimization · Marketing Spend MIS"]
+    HUB -.-> M4["Unit wise marketing performance<br/>❌ refresh fails since 20 Nov:<br/>its web app must allow 'Anyone'"]
+```
+
+- The hub writes every upload into its **Upload Log** tab. GitHub uploads show *"✅ GitHub job upload …"*.
+- If the morning upload is missing, the **8:00 / 10:00 AM catch-up** sends it. Running it again is safe, because each day has an "already sent" marker.
+
+---
+
+## 6. When something goes wrong
+
+```mermaid
+flowchart TD
+    P{"What is wrong?"} --> P1["No 8 AM WhatsApp pictures"]
+    P --> P2["A GitHub run is red / did not start"]
+    P --> P3["Call Desk shows calls missing"]
+    P --> P4["Night Shift sheet: no calls"]
+    P --> P5["Sales report says 'Gofrugal sync issue'"]
+
+    P1 --> S1["Actions → 'WhatsApp (Green API) check'<br/>Green API must say 'authorized'"]
+    P2 --> S2a{"Message says<br/>'payments failed /<br/>spending limit'?"}
+    S2a -- yes --> S2b["GitHub → org Settings → Billing:<br/>fix payment / raise Actions limit"]
+    S2a -- no --> S2c["Open the red step, read the last lines,<br/>see Troubleshooting at the bottom"]
+    P3 --> S3["Corefactor session expired?<br/>update COREFACTOR_SESSIONID, run the gap fill"]
+    P4 --> S4["Settings C8 must be 2:00 AM (after 10 PM)<br/>then run backfillCallsToDump"]
+    P5 --> S5["A shop has not synced Gofrugal;<br/>'Gofrugal retry' keeps trying until 9 AM"]
+```
+
+---
+
+## 7. Where everything lives
 
 | What | Where | Notes |
 |---|---|---|
@@ -44,13 +206,13 @@ A **Google Sheet** (Daily Sales Report, Apps Script) then builds the 9 AM sales 
 
 `PROJECT.md` has more background on the bot and the database files.
 
-### 0.3 Daily check (2 minutes, around 9:15 AM)
+## 8. Daily check (2 minutes, around 9:15 AM)
 
-1. **WhatsApp group**: today's sales picture arrived. If "Gofrugal data sync issue…" arrived instead, see §2.1.
+1. **WhatsApp groups**: the 8 AM Adyar and unit pictures arrived, and the 9 AM sales picture arrived. If "Gofrugal data sync issue…" arrived instead, see §R2.1.
 2. **GitHub → Actions**: every morning run is green. A red ❌ sends an email to the repo owner. Open the run, click the red step and read the last lines. Then use **Troubleshooting** at the bottom of this file.
 3. **Google Sheet → sheet "Auto Import Log"**: the top row says *Updated…* and *Posted to WhatsApp / Teams*.
 
-### 0.4 Rules that keep things safe
+## 9. Rules that keep things safe
 
 - **Keep the Excel masters closed 6:45–8:00 AM and 1:00–1:15 PM.** The robots write into them at those times.
 - Don't rename or reorder header cells in a master. The robots match columns by name, and they stop rather than write wrong data.
@@ -58,46 +220,10 @@ A **Google Sheet** (Daily Sales Report, Apps Script) then builds the 9 AM sales 
 - Passwords and keys live only in **GitHub secrets**, **Supabase secrets/tables** and **Apps Script properties**. Never commit them, and never commit customer phone numbers.
 - SharePoint keeps version history (⋯ → Version history), so any day's Excel change can be undone.
 
-### 0.5 Open items at handover (19 Nov 2026)
-
-| Item | State | Next step |
-|---|---|---|
-| Corefactor live call push (webhook) | Link and key given to the Corefactor team. The job *Corefactor from the database* (7:40 AM) is ready. | When pushes arrive (`select count(*) from calldesk.cf_live_raw`), check one day against the export. Then disable workflow *Corefactor daily call logs* and delete secret `COREFACTOR_SESSIONID`. |
-| Supabase disk | **516 MB on 23 Nov, over the Free plan's 500 MB.** On Free the database can go **read-only** and the Call Desk and loads stop. | Decided 23 Nov: transfer the project into the company's Pro organization (8 GB, about +$10/month for its server). Steps and checks in §D.4. |
-| Gofrugal 7:55 AM email | Code is live in Apps Script. | Someone signed in as sanchumarketing@gmail.com must run `spiSyncMailInstall` once in the Apps Script editor and click Allow. |
-| GitHub Actions minutes | Private repo: 2,000 min/month. Lead Box ≈ 17–20 min/day, others 1–5 min each. | Check Settings → Billing → Usage monthly. |
-| Old Lead Box job | `leadbox-daily.yml` (session id) is **disabled**; `leadbox-api-daily.yml` replaced it. | Can be deleted later. |
 
 ---
 
-## Daily schedule (IST)
-
-GitHub may start a scheduled run 5–20 minutes late. The month-to-date runs (VetBuddy, Gofrugal, Runo) take the **whole previous month** on the 1st, so the last day of a month is never missed.
-
-```
-06:47  VetBuddy sales ─► CRM Upload file, "Vetbuddy Master Data 2.xlsx" (this month replaced), database
-         └ Gofrugal pharmacy (same run) ─► sync checkpoint (§2.1) ─► 3111 + 3126 ─► Gofrugal Upload file, database
-06:53  Corefactor call logs (session id) ─► "Backend Call Log Report.xlsx" + Call Log Archive + database
-07:03  Corefactor Lead Box (API key) ─► Lead Box Archive + database + "Backend Leadbox Report.xlsx" (~17 min)
-07:11  Camp master (Excel ─► database, for the bot)
-07:13  Runo call logs ─► Runo Upload + "Runo CallLog.xlsx" (this month replaced) + database
-07:23  Appointment Status (yesterday) ─► "Appointment Status.xlsx" Sheet1 + archive + database
-08:15  Gofrugal retry (try 2 of 2): only if the Gofrugal file is still missing
-07:40  Corefactor from the database (webhook pushes ─► archive + call log master; skips days already there)
-         └ right after it: Corefactor call logs ─► MIS Upload Hub ─► Calling MIS + SM Calling sheets (calls up to yesterday)
-07:47  Reminder calls check (VetBuddy reminders vs call logs) + database
-07:55  Apps Script: email IT + data analyst if Gofrugal is still not synced
-08:05  Call Desk: build today's call lists in the database
-08:15–08:45  Apps Script books the 9:00 import
-09:00  Apps Script: import the two SharePoint files ─► report (try 2 of 2 at 9:30; then no report that day)
-         └ 1 min after the import: WhatsApp picture ─► Supabase numbers (bot) ─► Teams picture
-         └ at/after 9:00, if the Gofrugal file is missing: WhatsApp "Gofrugal data sync issue, sales report will be delayed."
-13:07, 18:07, 22:17  Call Desk log ─► "Call Desk Log.xlsx" (3 times a day since 20 Nov)
-13:01  Appointment Status (today so far) ─► sheet "Next day"
-23:47  CRM Upload ─► CRM Archive, Gofrugal Upload ─► Gofrugal Archive
-```
-
----
+> Everything below is the detailed reference (written 19 Nov 2026, kept up to date where marked). The old "Daily schedule" list was replaced by section 2 above.
 
 ## Files
 
@@ -142,7 +268,7 @@ check, appointment counts, VoW attribution load, DB function dump).
 
 ---
 
-## 1. VetBuddy sales (6:47 AM)
+## R1. VetBuddy sales (6:47 AM)
 
 ### The master sheet
 
@@ -172,7 +298,7 @@ Sales Report (VOW rules H:I, clinic map D:F) – when the team changes that shee
 
 ---
 
-## 2. Gofrugal pharmacy (part of the 6:47 AM run)
+## R2. Gofrugal pharmacy (part of the 6:47 AM run)
 
 Runs right after the VetBuddy steps, in the same workflow, when `GOFRUGAL_USER` / `GOFRUGAL_PASS` are set.
 
@@ -193,7 +319,7 @@ code (`P0xxxx` in the name) first, otherwise by name, with small spelling differ
 
 There is no pharmacy master workbook – the pharmacy data lives in the daily file and the database.
 
-### 2.1 Gofrugal data-sync checkpoint (since 19 Nov 2026, rules of 20 Nov 2026)
+### R2.1 Gofrugal data-sync checkpoint (since 19 Nov 2026, rules of 20 Nov 2026)
 
 Gofrugal HQ only has a shop's bills after that shop's PC has synced its backup. The robot downloads 3111/3126
 only when **the 7 billing shops show "Data as on" at or after 11:59 PM of the report's last day** (yesterday):
@@ -226,7 +352,7 @@ To look without changing anything: **Actions → Gofrugal sync check (read only)
 
 ---
 
-## 3. Corefactor call logs (6:53 AM)
+## R3. Corefactor call logs (6:53 AM)
 
 - Exports **yesterday's All Calls** (IST) from Corefactor (Teleduce) – the same request as the
   *Export* button – waits for it in Export History, downloads and unzips it.
@@ -252,7 +378,7 @@ with *"Corefactor session has expired"*. To fix it:
 
 Tip: don't click *Sign out* in that browser – signing out ends the session the robot uses.
 
-### 3.1 Corefactor live push (webhook) – replaces the session id
+### R3.1 Corefactor live push (webhook) – replaces the session id
 
 Corefactor pushes every call to a Supabase Edge Function. Vercel is not involved.
 
@@ -282,7 +408,7 @@ Once the pushes are confirmed complete, disable *Corefactor daily call logs* (op
 
 ---
 
-## 4. Corefactor Lead Box (7:03 AM, API key)
+## R4. Corefactor Lead Box (7:03 AM, API key)
 
 Workflow **Corefactor daily Lead Box (API key)** (`leadbox-api-daily.yml`, script `corefactor_leadbox_api.py`).
 It needs no session id or browser.
@@ -309,7 +435,7 @@ More details:
 
 ---
 
-## 5. Runo call logs (7:13 AM)
+## R5. Runo call logs (7:13 AM)
 
 - Fetches every call from the 1st of the month to yesterday through Runo's API
   (`api.runo.in`, one day at a time). On the 1st it takes the whole previous month.
@@ -327,7 +453,7 @@ Safety checks – the master is left unchanged if:
 
 ---
 
-## 6. VetBuddy Appointment Status (7:23 AM → Sheet1, 1 PM → Next day)
+## R6. VetBuddy Appointment Status (7:23 AM → Sheet1, 1 PM → Next day)
 
 The same report the team makes by hand: **Settings → Business Intelligence → (scroll down)
 Appointment Status → date range = yesterday → all units → Generate Report → Create XLS**
@@ -376,7 +502,7 @@ status at that moment). The rows are pasted under the last row of the sheet **Ne
 
 ---
 
-## 7. Call Desk (database + website)
+## R7. Call Desk (database + website)
 
 The team's daily calling tool:
 - **Website:** Vercel project `sanchu-calldesk`.
@@ -401,7 +527,7 @@ The team's daily calling tool:
 - **Publishing:** *Call Desk web app* builds the site and publishes it to Vercel (needs secret `VERCEL_TOKEN`).
 - **Activity log:** 3 times a day (1:07 PM, 6:07 PM, 10:17 PM), `calldesk_log_export.py` writes **Call Desk Log.xlsx** (Sanchu Reports).
 
-## 8. Google Sheet "Daily Sales Report" (Apps Script)
+## R8. Google Sheet "Daily Sales Report" (Apps Script)
 
 The 9 AM report, the pictures and the posts are made by Apps Script inside the Google Sheet, not by GitHub.
 The main file is **SharePointImport.gs**; an exact copy is in `gsheet/live/`.
