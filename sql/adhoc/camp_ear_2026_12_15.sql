@@ -11,7 +11,7 @@ with base as (
            when billed_clinic ilike '%valasaravakkam%' then 'VALASARAVAKKAM' when billed_clinic ilike '%madurai%' then 'MADURAI' else 'OTHER' end) as unit,
          (item_name ~* '(^|[^a-z])ear (clean|mite|flush)|ear cleaning|ear mite|ear flushing|ear & eye|ear diagnostic|ear drps|epiotic') as is_ear
   from vetbuddy.sales
-  where client_phone is not null and sale_date >= date '2023-12-15' and coalesce(is_vow, false) = false
+  where client_phone is not null and sale_date >= date '2019-01-01' and coalesce(is_vow, false) = false
 ),
 ph as (
   select phone,
@@ -35,7 +35,7 @@ t as (
     when last_ear between current_date - 730 and current_date - 121 then 2
     when ear_breed and last_visit >= current_date - 730 then 3
     when pet_12m then 4
-    when last_visit >= current_date - 1095 then 5 end as tier
+    when last_visit >= current_date - 1095 then 5 else 6 end as tier
   from ph
   where last_unit in ('ADYAR','NEELANGARAI','PALAVAKKAM','ANNA NAGAR','VELACHERY','COIMBATORE')
     and not any_blr
@@ -47,7 +47,7 @@ select initcap(last_unit) as unit, phone, customer, pets, species, breeds, tier,
                  when 2 then 'Ear service billed 4-24 months ago, none since'
                  when 3 then 'Ear-prone dog breed (spaniel, lab, golden, beagle, shih tzu, lhasa...) visited in last 2 years'
                  when 4 then 'Dog/cat visited in last 12 months'
-                 else 'Lapsed: last visit 1-3 years ago' end as logic,
+                 when 5 then 'Lapsed: last visit 1-3 years ago' else 'Lapsed: last visit 3+ years ago' end as logic,
        last_ear, last_visit
 from t where tier is not null
 order by tier, last_visit desc
