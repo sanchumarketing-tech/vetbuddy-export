@@ -84,6 +84,7 @@ el('drop').ondrop = function (e) { e.preventDefault(); el('drop').className = 'd
 el('go').onclick = function () {
   if (!picked.VB && !confirm('Vetbuddy file not selected. Vet on Wheels for Gofrugal will use the Vetbuddy data uploaded earlier. Continue?')) return;
   if (!picked.GF && !confirm('Gofrugal sales file not selected. Gofrugal sales for these dates will stay as they were. Continue?')) return;
+  if (picked.GF && !picked.GFR) { log('Please add Gofrugal report 3126 "Sales Return Detail - Itemwise" for the same dates. Report 3123 cannot be used without it - nothing was changed.', 'bad'); return; }
   if (!picked.GFR && !confirm('Gofrugal sales return file not selected. Returns for these dates will stay as they were. Continue?')) return;
   el('go').disabled = true;
   log('Working... (do not close this window)');
