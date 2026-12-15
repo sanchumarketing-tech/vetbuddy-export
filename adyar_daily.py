@@ -197,15 +197,15 @@ def prep(vbx, gfx):
     # only when the customer is not found or has both VOW and clinic invoices, the doctor rule decides.
     # (Before: every bill of a doctor who did a VOW visit that day was dropped - Madurai lost clinic bills.)
     import vow as V
+    col = lambda df, c: (df[c].astype(object).where(df[c].notna(), None) if c in df.columns
+                         else pd.Series([None] * len(df), index=df.index, dtype=object))
     cust, vdocs = {}, {}
-    for d, u, isv, ph, nm, doc in zip(v["day"], v["unit"], v["vow"], v.get("Primary Phone", pd.Series(index=v.index, dtype=object)),
-                                       v.get("Client", pd.Series(index=v.index, dtype=object)), v["Doctor"]):
+    for d, u, isv, ph, nm, doc in zip(v["day"], v["unit"], v["vow"], col(v, "Primary Phone"), col(v, "Client"), v["Doctor"]):
         for k in V.customer_keys([ph], [nm]):
             e = cust.setdefault((d, u, k), {"v": False, "c": False})
             e["v" if isv else "c"] = True
         if isv and isinstance(doc, str):
             vdocs.setdefault((d, u), set()).add(doc)
-    col = lambda df, c: df[c] if c in df.columns else pd.Series([None] * len(df), index=df.index, dtype=object)
     gs["_bill"] = list(zip(gs["day"], gs["unit"], col(gs, "Bill No")))
     keys = [V.customer_keys([a, b, c_, d_], [e_, f_]) for a, b, c_, d_, e_, f_ in zip(
         col(gs, "Telephone"), col(gs, "Phone1"), col(gs, "Mobile No/SMS Alerts"), col(gs, "Mobile2"),
