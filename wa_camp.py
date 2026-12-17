@@ -38,6 +38,7 @@ log = logging.getLogger("wa_camp")
 IST = ZoneInfo("Asia/Kolkata")
 TARGET = int(os.environ.get("WA_TARGET", "10000"))
 MAIL_TO = [x.strip() for x in os.environ.get("WA_MAIL_TO", "crmbackend@sanchu.co.in").split(",") if x.strip()]
+MAIL_CC = [x.strip() for x in os.environ.get("WA_MAIL_CC", "keerthana@sanchu.co.in,shenbagaraj@sanchu.co.in").split(",") if x.strip()]
 STORE_SITE = os.environ.get("SP_CALLLOG_SITE_URL") or "https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in"
 FOLDER = os.environ.get("WA_FOLDER", "Sanchu Reports/WhatsApp Camp")
 OUT = Path(os.environ.get("OUTPUT_DIR", "out")); OUT.mkdir(parents=True, exist_ok=True)
@@ -432,7 +433,7 @@ def main():
     user = "".join(os.environ.get("GMAIL_USER", "").split()) or "sanchumarketing@gmail.com"
     msg = EmailMessage()
     msg["Subject"] = f"WhatsApp camp data - {today:%d %b %Y} {'9 AM' if slot == 'AM' else '6 PM'} - {len(picked):,} numbers"
-    msg["From"] = user; msg["To"] = ", ".join(MAIL_TO)
+    msg["From"] = user; msg["To"] = ", ".join(MAIL_TO); msg["Cc"] = ", ".join(MAIL_CC)
     lines = [f"Hi,\n\nAttached: {len(picked):,} unique numbers for today's {'morning' if slot == 'AM' else 'evening'} WhatsApp camp.",
              f"Theme: {theme}\n"] + [f"  {u}: {sum(cnt[u].values()):,} ({', '.join(lanes[u]) or 'fill-up'})" for u in UNITS] + [
              "\nDND, opted-out, deceased and Bangalore customers are removed. No number repeats between the morning and evening lists.",
@@ -443,6 +444,7 @@ def main():
     import base64
     payload = {"message": {"subject": msg["Subject"], "body": {"contentType": "Text", "content": "\n".join(lines)},
                            "toRecipients": [{"emailAddress": {"address": a}} for a in MAIL_TO],
+                           "ccRecipients": [{"emailAddress": {"address": a}} for a in MAIL_CC],
                            "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": xname,
                                             "contentBytes": base64.b64encode(xp.read_bytes()).decode()}]},
                "saveToSentItems": True}

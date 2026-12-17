@@ -50,6 +50,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           OUTLOOK_SENDER: ${{ vars.OUTLOOK_SENDER || 'dataanalyst@sanchu.co.in' }}
           WA_MAIL_TO: ${{ vars.WA_MAIL_TO || 'crmbackend@sanchu.co.in' }}
+          WA_MAIL_CC: ${{ vars.WA_MAIL_CC || 'keerthana@sanchu.co.in,shenbagaraj@sanchu.co.in' }}
           OUTPUT_DIR: ${{ runner.temp }}/wa
           SLOT: ${{ inputs.slot || '' }}
           WAIT: ${{ (github.event_name == 'schedule' || inputs.wait) && '1' || '0' }}

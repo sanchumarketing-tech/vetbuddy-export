@@ -18,6 +18,7 @@ body = (f"Hi,\n\nAttached: unique numbers for the {'morning' if slot == 'AM' els
 payload = {"message": {"subject": f"WhatsApp camp data - {day:%d %b %Y} {'9 AM' if slot == 'AM' else '6 PM'}",
                        "body": {"contentType": "Text", "content": body},
                        "toRecipients": [{"emailAddress": {"address": a}} for a in W.MAIL_TO],
+                       "ccRecipients": [{"emailAddress": {"address": a}} for a in W.MAIL_CC],
                        "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": name, "contentBytes": base64.b64encode(b).decode()}]},
            "saveToSentItems": True}
 r = requests.post(f"{vs.GRAPH}/users/{sender}/sendMail", headers={"Authorization": f"Bearer {vs.graph_token()}"}, json=payload, timeout=120)
