@@ -428,7 +428,7 @@ def main():
              f"SharePoint copy: {link}", "\n- Sanchu Reports (automatic)"]
     msg.set_content("\n".join(lines))
     msg.add_attachment(xp.read_bytes(), maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=xname)
-    sender = os.environ.get("OUTLOOK_SENDER", "sanchureports@sanchu.co.in")
+    sender = os.environ.get("OUTLOOK_SENDER", "dataanalyst@sanchu.co.in")
     import base64
     payload = {"message": {"subject": msg["Subject"], "body": {"contentType": "Text", "content": "\n".join(lines)},
                            "toRecipients": [{"emailAddress": {"address": a}} for a in MAIL_TO],

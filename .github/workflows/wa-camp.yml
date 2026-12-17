@@ -43,7 +43,7 @@ jobs:
           SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
           GMAIL_USER: ${{ vars.GMAIL_USER || 'sanchumarketing@gmail.com' }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          OUTLOOK_SENDER: ${{ vars.OUTLOOK_SENDER || 'sanchureports@sanchu.co.in' }}
+          OUTLOOK_SENDER: ${{ vars.OUTLOOK_SENDER || 'dataanalyst@sanchu.co.in' }}
           WA_MAIL_TO: ${{ vars.WA_MAIL_TO || 'crmbackend@sanchu.co.in' }}
           OUTPUT_DIR: ${{ runner.temp }}/wa
           SLOT: ${{ inputs.slot || '' }}
