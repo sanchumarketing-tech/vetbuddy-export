@@ -1,6 +1,8 @@
 """WhatsApp camp data - 10,000 unique numbers at 9 AM and 10,000 at 6 PM (17 Dec 2026).
 
-Units (7): Adyar, Anna Nagar, Velachery, Neelangarai, Coimbatore, Madurai, Valasaravakkam.
+Units (10): Adyar, Anna Nagar, Velachery, Neelangarai, Coimbatore, Madurai, Valasaravakkam and the three Vet on
+Wheels units (Chennai, Coimbatore, Madurai). A customer belongs to the unit of the last bill: a Vet on Wheels bill
+-> that Vet on Wheels unit.
 Koramangala / Bangalore and Palavakkam lanes are ignored.
 
 Each run (SLOT = AM or PM):
@@ -39,8 +41,11 @@ MAIL_TO = [x.strip() for x in os.environ.get("WA_MAIL_TO", "crmbackend@sanchu.co
 STORE_SITE = os.environ.get("SP_CALLLOG_SITE_URL") or "https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in"
 FOLDER = os.environ.get("WA_FOLDER", "Sanchu Reports/WhatsApp Camp")
 OUT = Path(os.environ.get("OUTPUT_DIR", "out")); OUT.mkdir(parents=True, exist_ok=True)
-UNITS = ["Adyar", "Anna Nagar", "Velachery", "Neelangarai", "Coimbatore", "Madurai", "Valasaravakkam"]
-MIRROR = {"Madurai": "Coimbatore", "Valasaravakkam": "Anna Nagar"}   # units not in the calendar
+UNITS = ["Adyar", "Anna Nagar", "Velachery", "Neelangarai", "Coimbatore", "Madurai", "Valasaravakkam",
+         "Chennai Vet on Wheels", "Coimbatore Vet on Wheels", "Madurai Vet on Wheels"]
+# units not in the calendar follow a calendar unit's lane (Vet on Wheels = home visits of that city)
+MIRROR = {"Madurai": "Coimbatore", "Valasaravakkam": "Anna Nagar", "Chennai Vet on Wheels": "Adyar",
+          "Coimbatore Vet on Wheels": "Coimbatore", "Madurai Vet on Wheels": "Coimbatore"}
 FILL = ["DS13", "DS20", "DS14", "DS15"]
 BLR = re.compile(r"koramangala|whitefield|bangalore|bengaluru|indiranagar|hsr", re.I)
 
@@ -87,7 +92,7 @@ CATS = {
 FEATURE_SQL = f"""
 with s as (
   select right(regexp_replace(client_phone, '\\D', '', 'g'), 10) as phone, sale_date, client_name, patient_name, species, item_name,
-         coalesce(clinic_unit, '') as clinic_unit, coalesce(amount, 0) as amount, coalesce(is_vow, false) as is_vow
+         coalesce(clinic_unit, '') as clinic_unit, vow_unit, coalesce(amount, 0) as amount, coalesce(is_vow, false) as is_vow
   from vetbuddy.sales where client_phone is not null)
 select phone,
        min(sale_date) first_visit, max(sale_date) last_visit,
@@ -96,8 +101,9 @@ select phone,
        (array_agg(client_name order by sale_date desc))[1] customer,
        string_agg(distinct patient_name, ', ') filter (where sale_date >= current_date - 730) pet_names,
        string_agg(distinct species, ', ') filter (where sale_date >= current_date - 730) species,
-       (array_agg(clinic_unit order by sale_date desc) filter (where clinic_unit <> '' and not is_vow))[1] db_unit,
-       max(sale_date) filter (where clinic_unit <> '' and not is_vow) db_unit_date,
+       (array_agg(case when is_vow then 'VOW ' || coalesce(vow_unit, clinic_unit) else clinic_unit end order by sale_date desc)
+          filter (where clinic_unit <> '' or is_vow))[1] db_unit,
+       max(sale_date) filter (where clinic_unit <> '' or is_vow) db_unit_date,
        {", ".join(f"max(sale_date) filter (where item_name ~* '{rx}') last_{k}" for k, rx in CATS.items())},
        calldesk.is_blocked(phone) blocked
 from s where phone ~ '^[6-9][0-9]{{9}}$'
@@ -111,6 +117,9 @@ def unit_name(u):
     u = (m.group(1) if m else u).strip().lower()
     if BLR.search(u):
         return "BLR"
+    if re.search(r"vet on wheels|\bvow\b|home visit", u):
+        return ("Madurai Vet on Wheels" if "madurai" in u else
+                "Coimbatore Vet on Wheels" if re.search(r"cbe|coimbatore", u) else "Chennai Vet on Wheels")
     for n in UNITS:
         if n.lower() in u:
             return n
@@ -289,6 +298,8 @@ def main():
         for r in csv.reader(io.StringIO(hb.decode())):
             if len(r) >= 3 and r[0] != "phone":
                 d = dt.date.fromisoformat(r[1])
+                if d == today and r[2] == slot:   # a forced re-run replaces this slot's earlier list
+                    continue
                 if (today - d).days <= 30:
                     hrows.append(r); hist[r[0]].add(d)
                     if d == today and r[2] != slot:
@@ -389,7 +400,7 @@ def main():
                    f["last_visit"].strftime("%d-%m-%Y")])
     for cell in ws[1]:
         cell.font = Font(name="Arial", bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="1F6F5C")
-    for col, w in zip("ABCDEFGHIJ", (7, 15, 13, 15, 26, 26, 14, 9, 70, 11)):
+    for col, w in zip("ABCDEFGHIJ", (7, 24, 13, 15, 26, 26, 14, 9, 70, 11)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"; ws.auto_filter.ref = ws.dimensions
     s2 = wb.create_sheet("Summary")
@@ -401,7 +412,7 @@ def main():
     s2.append(["Total", "", len(picked)])
     s2.append([]); s2.append(["Left out: DND / opted out / deceased / exclusion list, Bangalore, Koramangala, Palavakkam lane, invalid numbers, "
                               f"numbers sent in the last {gap_used} day(s), numbers in today's other slot."])
-    s2.append(["Madurai uses the Coimbatore lane and Valasaravakkam the Anna Nagar lane (not in the camp calendar)."])
+    s2.append(["Not in the camp calendar: Madurai, Coimbatore VOW and Madurai VOW use the Coimbatore lane, Valasaravakkam the Anna Nagar lane, Chennai VOW the Adyar lane."])
     s2.column_dimensions["A"].width = 18; s2.column_dimensions["B"].width = 24
     xp = OUT / xname; wb.save(xp)
 
