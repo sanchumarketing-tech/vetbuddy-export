@@ -1,0 +1,52 @@
+name: WhatsApp camp data - 10,000 numbers at 9 AM and 6 PM
+
+# 17 Dec 2026. Builds 10,000 unique numbers per slot from the camp calendar (data/wa_camp_logic.xlsx) for the 7 units,
+# stores the Excel in SharePoint (Sanchu Reports/WhatsApp Camp/<date>/) and mails it to WA_MAIL_TO.
+# AM: started by hub-catchup.yml (cron-job.org 8:00) and GitHub's timer; waits until 9:00 IST.
+# PM: GitHub's timer at 5:20 / 5:50 PM IST (waits until 6:00) with later backups. A slot already done is skipped.
+on:
+  workflow_dispatch:
+    inputs:
+      slot: {description: "AM or PM (empty = by the time of day)", default: ""}
+      wait: {description: "Wait for 9:00 / 18:00 IST", type: boolean, default: true}
+      dry: {description: "Test: build only, no SharePoint / mail", type: boolean, default: false}
+      force: {description: "Run even if this slot is done today", type: boolean, default: false}
+  schedule:
+    - cron: "35 2 * * *"    # 8:05 AM IST  -> AM, waits until 9:00
+    - cron: "45 3 * * *"    # 9:15 AM IST  -> AM backup
+    - cron: "50 11 * * *"   # 5:20 PM IST  -> PM, waits until 6:00
+    - cron: "20 12 * * *"   # 5:50 PM IST  -> PM
+    - cron: "50 12 * * *"   # 6:20 PM IST  -> PM backup
+
+concurrency:
+  group: wa-camp
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install requests openpyxl "psycopg[binary]"
+      - env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_MASTER_SITE_URL: ${{ vars.SP_MASTER_SITE_URL }}
+          SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
+          SP_MASTER_PATH: ${{ vars.SP_MASTER_PATH }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          GMAIL_USER: ${{ vars.GMAIL_USER || 'sanchumarketing@gmail.com' }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          WA_MAIL_TO: ${{ vars.WA_MAIL_TO || 'crmbackend@sanchu.co.in' }}
+          OUTPUT_DIR: ${{ runner.temp }}/wa
+          SLOT: ${{ inputs.slot || '' }}
+          WAIT: ${{ (github.event_name == 'schedule' || inputs.wait) && '1' || '0' }}
+          DRY: ${{ inputs.dry && 'true' || '' }}
+          FORCE: ${{ inputs.force && 'true' || '' }}
+        run: python wa_camp.py
