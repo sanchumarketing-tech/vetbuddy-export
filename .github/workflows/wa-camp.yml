@@ -11,6 +11,7 @@ on:
       wait: {description: "Wait for 9:00 / 18:00 IST", type: boolean, default: true}
       dry: {description: "Test: build only, no SharePoint / mail", type: boolean, default: false}
       force: {description: "Run even if this slot is done today", type: boolean, default: false}
+      resend: {description: "Only mail the list already built for this slot today", type: boolean, default: false}
   schedule:
     - cron: "35 2 * * *"    # 8:05 AM IST  -> AM, waits until 9:00
     - cron: "45 3 * * *"    # 9:15 AM IST  -> AM backup
@@ -50,4 +51,4 @@ jobs:
           WAIT: ${{ (github.event_name == 'schedule' || inputs.wait) && '1' || '0' }}
           DRY: ${{ inputs.dry && 'true' || '' }}
           FORCE: ${{ inputs.force && 'true' || '' }}
-        run: python wa_camp.py
+        run: if [ "${{ inputs.resend }}" = "true" ]; then python tools/wa_resend.py; else python wa_camp.py; fi
