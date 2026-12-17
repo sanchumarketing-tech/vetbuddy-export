@@ -415,7 +415,8 @@ def main():
     sp_put(h, drive, hp, f"{FOLDER}/_cache/history.csv")
     log.info("stored in SharePoint (%s), history updated", day_folder)
 
-    # ---- mail (Gmail SMTP: GMAIL_USER + 16-letter app password GMAIL_APP_PASSWORD)
+    # ---- mail: Outlook (Microsoft Graph, needs the app permission Mail.Send) first, Gmail SMTP as the fallback
+    body_lines = None
     pw = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())
     user = "".join(os.environ.get("GMAIL_USER", "").split()) or "sanchumarketing@gmail.com"
     msg = EmailMessage()
@@ -427,6 +428,17 @@ def main():
              f"SharePoint copy: {link}", "\n- Sanchu Reports (automatic)"]
     msg.set_content("\n".join(lines))
     msg.add_attachment(xp.read_bytes(), maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=xname)
+    sender = os.environ.get("OUTLOOK_SENDER", "sanchureports@sanchu.co.in")
+    import base64
+    payload = {"message": {"subject": msg["Subject"], "body": {"contentType": "Text", "content": "\n".join(lines)},
+                           "toRecipients": [{"emailAddress": {"address": a}} for a in MAIL_TO],
+                           "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": xname,
+                                            "contentBytes": base64.b64encode(xp.read_bytes()).decode()}]},
+               "saveToSentItems": True}
+    r = requests.post(f"{vs.GRAPH}/users/{sender}/sendMail", headers={"Authorization": f"Bearer {vs.graph_token()}"}, json=payload, timeout=120)
+    if r.status_code == 202:
+        log.info("mail sent from Outlook (%s) to %d recipient(s)", sender, len(MAIL_TO)); return
+    log.warning("Outlook send not allowed yet (%s) - trying Gmail", r.status_code)
     if len(pw) != 16:
         raise RuntimeError(f"GMAIL_APP_PASSWORD has {len(pw)} letters - a Gmail app password has 16. File is in SharePoint, mail not sent.")
     for attempt in range(4):
