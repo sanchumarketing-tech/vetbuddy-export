@@ -11,6 +11,7 @@ on:
       wait: {description: "Wait for 9:00 / 18:00 IST", type: boolean, default: true}
       dry: {description: "Test: build only, no SharePoint / mail", type: boolean, default: false}
       force: {description: "Run even if this slot is done today", type: boolean, default: false}
+      export: {description: "Also put an encrypted copy on branch tmp-wa", type: boolean, default: false}
       resend: {description: "Only mail the list already built for this slot today", type: boolean, default: false}
   schedule:
     - cron: "35 2 * * *"    # 8:05 AM IST  -> AM, waits until 9:00
@@ -18,6 +19,9 @@ on:
     - cron: "50 11 * * *"   # 5:20 PM IST  -> PM, waits until 6:00
     - cron: "20 12 * * *"   # 5:50 PM IST  -> PM
     - cron: "50 12 * * *"   # 6:20 PM IST  -> PM backup
+
+permissions:
+  contents: write
 
 concurrency:
   group: wa-camp
@@ -52,3 +56,13 @@ jobs:
           DRY: ${{ inputs.dry && 'true' || '' }}
           FORCE: ${{ inputs.force && 'true' || '' }}
         run: if [ "${{ inputs.resend }}" = "true" ]; then python tools/wa_resend.py; else python wa_camp.py; fi
+      - if: always() && inputs.export
+        run: |
+          cd "${{ runner.temp }}/wa" && ls *.xlsx >/dev/null 2>&1 || exit 0
+          zip -q p.zip WhatsApp*.xlsx && openssl rand -hex 32 > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in p.zip -out export.bin -pass file:k.txt
+          openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/tools/export_pub.pem" -pkeyopt rsa_padding_mode:oaep -in k.txt -out key.enc
+          git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add . >/dev/null
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm enc
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-wa
