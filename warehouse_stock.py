@@ -8,8 +8,8 @@ Every morning at 9:00 AM IST:
      pivots: per unit two blocks - "<Unit> Closing Stock" (item, closing qty > 0, A-Z) and
      "<Unit> Intransit TO" (item, qty sent from the Warehouse and not yet received), then
      "Madhavaram-Closing Stock" (Sanchu Warehouse). Only rows 6+ are rewritten; every other sheet keeps
-     its formulas. In transit = Transfer Out lines (from the 1st of last month) not covered by a later
-     Transfer In of the same item at that unit (first in, first out), transfers of the last 10 days.
+     its formulas. In transit = Transfer Out lines of the last 10 days with no later
+     Transfer In of the same item and amount at that unit.
   4. A "done" marker is written; a Claude scheduled task (about 9:15 AM) pushes a notification to the phone.
 Logs: counts only.
 """
@@ -61,27 +61,49 @@ def wait_until(hhmm):
         log.info("waiting until %s IST (%d min)", hhmm, (t - now).seconds // 60); time.sleep((t - now).total_seconds())
 
 
+def day(x):
+    """Gofrugal date (DD-MM-YYYY, YYYY-MM-DD, DD/MM/YYYY) -> date. As text, dates sort wrongly across months."""
+    t = str(x).strip().split(" ")[0]
+    for f in ("%d-%m-%Y", "%Y-%m-%d", "%d/%m/%Y", "%d-%b-%Y"):
+        try:
+            return dt.datetime.strptime(t, f).date()
+        except ValueError:
+            pass
+    raise RuntimeError(f"unknown date in the transfer report: {x!r}")
+
+
 def pending_transfers(to_rows, ti_rows, outlet):
-    """Qty per item sent from the Warehouse to <outlet> and not yet received (FIFO by date)."""
-    ev, got = defaultdict(list), defaultdict(list)
+    """Qty per item sent from the Warehouse to <outlet> and not yet received.
+
+    Gofrugal gives Transfer Out in single units (10 tablets) and Transfer In in packs (1 strip), also in
+    "TI Qty(Unit)", so quantities cannot be subtracted. The amount of a transfer is the same on both sides:
+    each receipt closes the oldest open transfer of that item with the same amount (18 Dec 2026).
+    A receipt without a match belongs to a transfer sent before the download period and is ignored.
+    """
+    sent, got = defaultdict(list), defaultdict(list)
     for r in to_rows:
         if r.get("Branch (Received To)") == outlet and r.get("Outlet Name (Sent From)") == WAREHOUSE and r.get("TO Date"):
-            ev[r["Item Name"].strip()].append([r["TO Date"], num(r["TO Qty"])])
+            sent[r["Item Name"].strip()].append([day(r["TO Date"]), num(r["TO Amt"]), num(r["TO Qty"])])
     for r in ti_rows:
         if r.get("Outlet Name (Received To)") == outlet and r.get("Branch (Sent From)") == WAREHOUSE and r.get("TI Date"):
-            got[r["Item Name"].strip()].append([r["TI Date"], num(r["TI Qty"])])
-    out = {}
-    for item, L in ev.items():
-        L.sort()
-        for d, x in sorted(got.get(item, [])):
-            for e in L:
-                if x <= 0:
-                    break
-                if e[0] <= d and e[1] > 0:
-                    k = min(e[1], x); e[1] -= k; x -= k
-        p = sum(e[1] for e in L)
-        if p > 0:
-            out[item] = p
+            got[r["Item Name"].strip()].append((day(r["TI Date"]), num(r["TI Amt"])))
+    out, unmatched = {}, 0
+    for item, receipts in got.items():
+        open_ = sorted(sent.get(item, []), key=lambda e: e[0])
+        for d, amt in sorted(receipts):
+            hit = next((e for e in open_ if e[0] <= d and abs(e[1] - amt) < 0.06), None)
+            if hit:
+                open_.remove(hit)
+            else:
+                unmatched += 1
+        if item in sent:
+            sent[item] = open_
+    for item, left in sent.items():
+        q = sum(e[2] for e in left)
+        if q > 0:
+            out[item] = q
+    if unmatched:
+        log.info("%s: %d receipts without a transfer in the period (sent earlier)", outlet, unmatched)
     return out
 
 
