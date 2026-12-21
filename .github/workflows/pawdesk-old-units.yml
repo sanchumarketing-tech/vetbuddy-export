@@ -2,6 +2,8 @@ name: PawDesk old clinic names
 
 # Manual. Reads the last visited clinic of each phone from the VetBuddy master workbooks into paw.old_unit (sql/75), then refreshes PawDesk.
 on:
+  schedule:
+    - cron: "13,43 * * * *"      # does nothing until sql/75 has been run, fills the table once, then does nothing again
   workflow_dispatch:
     inputs:
       check:
@@ -11,6 +13,9 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: pawdesk-old-units
 
 jobs:
   run:
@@ -33,4 +38,4 @@ jobs:
           SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
           SP_MASTER_PATH: ${{ vars.SP_MASTER_PATH }}
           OUTPUT_DIR: ${{ runner.temp }}/xx
-        run: python -m tools.pawdesk_old_units ${{ inputs.check && '--check' || '' }}
+        run: python -m tools.pawdesk_old_units ${{ github.event_name == 'schedule' && '--auto' || inputs.check && '--check' || '' }}

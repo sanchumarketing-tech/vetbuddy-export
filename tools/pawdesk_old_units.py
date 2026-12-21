@@ -2,6 +2,7 @@
 """21 Dec 2026: last visited clinic per phone for PawDesk, with the original names (Palavakkam is NOT renamed to Neelangarai).
 Bills before 20 Dec 2025 have no clinic in the database, so it is read from the VetBuddy master workbooks into paw.old_unit (sql/75).
   python -m tools.pawdesk_old_units --check   counts only, writes nothing
+  python -m tools.pawdesk_old_units --auto    only if sql/75 is in and the table is empty (every 30 minutes)
   python -m tools.pawdesk_old_units           fills paw.old_unit, then refreshes the PawDesk lists
 The log prints counts only (public repo)."""
 import re
@@ -41,7 +42,22 @@ def collect():
     return acc
 
 
+def waiting():
+    """True when sql/75 has been run and paw.old_unit is still empty."""
+    import psycopg
+    with psycopg.connect(vs.DB_URL, connect_timeout=60) as con, con.cursor() as cur:
+        cur.execute("select to_regclass('paw.old_unit') is not null")
+        if not cur.fetchone()[0]:
+            print("sql/75 has not been run yet."); return False
+        cur.execute("select exists (select 1 from paw.old_unit)")
+        if cur.fetchone()[0]:
+            print("Already filled."); return False
+    return True
+
+
 def main():
+    if "--auto" in sys.argv and not waiting():
+        return
     acc = collect()
     n = {}
     for d, u, _ in acc.values():

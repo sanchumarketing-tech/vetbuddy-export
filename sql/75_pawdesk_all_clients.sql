@@ -3,8 +3,10 @@
 --   This one file replaces 74: run only this one, whether or not 74 was run before.
 --   1. Sanchu Connect lists EVERY client whose last visit was 60 days ago or more, back to 2019. Before: 100 a week per unit.
 --      Highest spend first. They stay until they are called or come in; once called they go to the Dump on Monday.
---   2. Old bills have no unit, so their clients now get the last visited clinic kept by the Call Desk (calldesk.phone_unit).
---      Bangalore clients stay out, as in the Call Desk.
+--   2. Every client belongs to the unit of their LATEST bill. Bills before 20 Dec 2025 have no clinic in the database, so for clients
+--      with nothing newer the clinic comes from the VetBuddy master files (paw.old_unit, filled by GitHub job "PawDesk old clinic names").
+--      Last visit at Palavakkam -> Adyar, shown as "Palavakkam". Last visit at Koramangala / Whitefield -> not listed.
+--      A Bangalore or Palavakkam client who later came to another unit belongs to that unit.
 --   3. Everything from 74: paw.daily + pd_overview (Home for any dates), notes filter in pd_list. The list is faster for 50,000 rows.
 --   No bills, calls or notes are changed. Run once in pgAdmin on the Supabase database (F5). Safe to run again.
 -- =====================================================================
@@ -21,6 +23,16 @@ create table if not exists paw.daily (
 );
 revoke all on paw.daily from public, anon, authenticated;
 
+create table if not exists paw.old_unit (phone text primary key, clinic text not null, last_date date);
+revoke all on paw.old_unit from public, anon, authenticated;
+grant usage on schema paw to vb_loader;
+grant select, insert, delete on paw.old_unit to vb_loader;
+alter table paw.items add column if not exists place text;          -- old clinic to mention, e.g. PALAVAKKAM (unit = ADYAR)
+
+create or replace function paw.is_blr(p text) returns boolean language sql immutable as $$ select coalesce(p, '') ~* 'koramangala|whitefield|bangalore|bengaluru' $$;
+create or replace function paw.unit_of_clinic(p text) returns text language sql immutable as $$
+  select case when p ~* 'palavakkam' then 'ADYAR' when p ~* 'anna nagar 2' then 'CH VET ON WHEELS' when p ~* 'coimbatore 2' then 'CBE VET ON WHEELS' else upper(trim(p)) end $$;
+
 create or replace function paw.daily_refresh(p_from date default null) returns int
 language plpgsql volatile security definer set search_path = paw, lab, calldesk, public as $$
 declare t date := (now() at time zone 'Asia/Kolkata')::date; f date := coalesce(p_from, t - 45); n int;
@@ -28,7 +40,7 @@ begin
   drop table if exists _ds, _df, _dd;
   create temp table _ds on commit drop as
   select sale_date d, upper(trim(sales_unit)) unit, invoice_no, calldesk.norm_phone(client_phone) phone, amount
-    from vetbuddy.sales where sale_date >= f and sale_date < t and nullif(trim(sales_unit), '') is not null;
+    from vetbuddy.sales where sale_date >= f and sale_date < t and nullif(trim(sales_unit), '') is not null and not paw.is_blr(billed_clinic);
   analyze _ds;
   create temp table _df on commit drop as            -- first day of each number inside the window, and whether it came before
   select x.phone, x.d, exists (select 1 from vetbuddy.sales o where calldesk.norm_phone(o.client_phone) = x.phone and o.sale_date < f) old
@@ -45,7 +57,7 @@ begin
       union all
       select appt_date, upper(trim(clinic)), 0, 0, 0, 0, count(*), count(*) filter (where status ~* 'check ?out|complete'), count(*) filter (where status ~* 'no.?show'),
              count(*) filter (where status ~* 'cancel'), 0, 0, 0, 0
-        from calldesk.appointments where appt_date >= f and appt_date < t and nullif(trim(clinic), '') is not null group by 1, 2
+        from calldesk.appointments where appt_date >= f and appt_date < t and nullif(trim(clinic), '') is not null and not paw.is_blr(clinic) group by 1, 2
       union all
       select q.d, l.unit, 0, 0, 0, 0, 0, 0, 0, 0, count(distinct l.phone), 0, 0, 0
         from (select distinct phone, call_at::date d from calldesk.calls where source = 'Runo' and direction = 'out' and call_at >= f and call_at < t) q
@@ -164,7 +176,7 @@ begin
                  (select to_char(min(ap.appt_date), 'YYYY-MM-DD') from calldesk.appointments ap where calldesk.norm_phone(ap.phone) = pg.phone collate "default"
                      and ap.appt_date between t and t + 30 and coalesce(ap.status, '') !~* 'cancel|no.?show')) order by pg.rn)
                from pg cross join lateral (
-                 select jsonb_build_object('client_name', (array_agg(client_name order by id desc))[1], 'unit', (array_agg(unit order by id desc))[1], 'pets', string_agg(distinct pet_name, ', '),
+                 select jsonb_build_object('client_name', (array_agg(client_name order by id desc))[1], 'unit', (array_agg(unit order by id desc))[1], 'place', max(place), 'pets', string_agg(distinct pet_name, ', '),
                           'calls_n', max(calls_n), 'answered_n', max(answered_n), 'last_call_at', max(last_call_at), 'last_call_by', (array_agg(last_call_by order by last_call_at desc nulls last))[1],
                           'reasons', jsonb_agg(jsonb_build_object('type', type, 'pet', pet_name, 'reason', reason, 'due', due, 'bucket', bucket) order by due nulls last, id)) x
                    from paw.items where phone = pg.phone collate "default" and state = p_state and (us is null or unit = any (us)) and (p_unit is null or unit = p_unit)) d), '[]')) into res;
@@ -185,11 +197,11 @@ begin
   select max(sale_date) into vb from vetbuddy.sales where sale_date < t;
   if vb is null then raise exception 'No VetBuddy bills found'; end if;
 
-  drop table if exists _ps, _pp, _pc, _pi, _pn, _blk, _un;
+  drop table if exists _ps, _pp, _pc, _pi, _pn, _blk, _un, _lc;
   create temp table _ps on commit drop as
   select calldesk.norm_phone(client_phone) phone, paw.pet_no(client_id) pet_id, client_name, paw.pet_nm(patient_name) pet_name,
          nullif(patient_dob_text, '---') dob_text, sale_date, invoice_no, upper(trim(sales_unit)) unit, amount,
-         case when item_name ~* '^Vaccination & Physical Examination' then item_name end item_name
+         case when item_name ~* '^Vaccination & Physical Examination' then item_name end item_name, nullif(trim(billed_clinic), '') clinic
     from vetbuddy.sales where client_id is not null and sale_date < t;
   delete from _ps where phone is null or phone !~ '^[6-9]\d{9}$' or pet_id is null;
   create index on _ps (phone, sale_date);
@@ -207,21 +219,29 @@ begin
   delete from _pp p where exists (select 1 from calldesk.deceased_pets d where d.pet_id = p.pet_id);
   create index on _pp (phone); create index on _pp (pet_id);
   analyze _pp;
-  -- bills before 20 Dec 2025 have no unit: use the last visited clinic the Call Desk keeps (calldesk.phone_unit)
+  -- the clinic of the latest visit: the newest bill that names one, else the master files (bills before 20 Dec 2025)
+  create temp table _lc on commit drop as
+  select phone, clinic, unit from (select distinct on (phone) phone, clinic, unit from _ps where clinic is not null order by phone, sale_date desc) x
+  union all
+  select o.phone, o.clinic, paw.unit_of_clinic(o.clinic) from paw.old_unit o where not exists (select 1 from _ps s where s.phone = o.phone and s.clinic is not null)
+  union all              -- until the master files are read: the Call Desk's copy (it knows no Palavakkam)
+  select u.phone, upper(trim(u.last_unit)), paw.unit_of_clinic(u.last_unit) from calldesk.phone_unit u
+   where not exists (select 1 from paw.old_unit) and nullif(trim(u.last_unit), '') is not null and not exists (select 1 from _ps s where s.phone = u.phone and s.clinic is not null);
   create temp table _un on commit drop as
-  select phone, case when upper(trim(last_unit)) ~ 'PALAVAKKAM|NEELANGARAI' then 'NEELANGARAI' else upper(trim(last_unit)) end unit
-    from calldesk.phone_unit where nullif(trim(last_unit), '') is not null and last_unit !~* 'unmapped';
-  create index on _un (phone);
-  analyze _un;
-  update _pp p set unit = coalesce((select u.unit from _un u where u.phone = p.phone limit 1), 'UNIT NOT KNOWN') where p.unit is null or p.unit ~ 'UNMAPPED';
-  update paw.items i set unit = coalesce((select u.unit from _un u where u.phone = i.phone limit 1), 'UNIT NOT KNOWN') where i.state <> 'closed' and (i.unit is null or i.unit ~ 'UNMAPPED');
+  select distinct on (phone) phone, unit, case when clinic ~* 'palavakkam' then 'PALAVAKKAM' end place from _lc where not paw.is_blr(clinic) and unit !~ 'UNMAPPED' order by phone;
+  create index on _un (phone); create index on _lc (phone);
+  analyze _un; analyze _lc;
+  alter table _pp add column place text;
+  update _pp p set unit = coalesce((select u.unit from _un u where u.phone = p.phone), 'UNIT NOT KNOWN'), place = (select u.place from _un u where u.phone = p.phone)
+   where p.unit is null or p.unit ~ 'UNMAPPED';
 
   -- numbers never to call
   create temp table _blk on commit drop as
-  select phone from calldesk.exclusions where phone is not null
+  select phone from calldesk.exclusions x where phone is not null        -- the Bangalore block does not count for someone whose latest visit was elsewhere
+     and not (coalesce(x.added_by, '') like 'Bangalore block%' and exists (select 1 from _un u where u.phone = x.phone))
   union select phone from calldesk.queue where outcome = 'dnd'
   union select phone from calldesk.deceased_map where all_dead
-  union select phone from calldesk.phone_unit where blr_last or (blr_ever and not tn_ever);      -- Bangalore, as in the Call Desk
+  union select phone from _lc where paw.is_blr(clinic);                  -- latest visit at Koramangala / Whitefield
   create index on _blk (phone);
   analyze _blk;
 
@@ -236,8 +256,15 @@ begin
     from (select distinct on (phone) phone, sale_date, unit from _ps order by phone, sale_date desc) s
    where s.phone = c.phone and s.sale_date > c.last_visit;
   delete from _pc c where exists (select 1 from _blk b where b.phone = c.phone);
+  alter table _pc add column place text;
+  update _pc c set unit = u.unit, place = u.place from _un u where u.phone = c.phone and (c.unit is null or c.unit ~ 'UNMAPPED' or c.unit = 'UNIT NOT KNOWN' or u.place is not null);
   create index on _pc (phone);
   analyze _pc;
+  -- people already on a list follow their latest visit too
+  update paw.items i set unit = c.unit, place = c.place from _pc c
+   where c.phone = i.phone and i.state <> 'closed' and i.type in ('churned', 'high') and (i.unit, i.place) is distinct from (c.unit, c.place);
+  update paw.items i set unit = p.unit, place = p.place from _pp p
+   where p.pet_id = i.pet_id and p.phone = i.phone and i.state <> 'closed' and i.type in ('birthday', 'vaccine') and (i.unit, i.place) is distinct from (p.unit, p.place);
 
   -- ---- 1. who leaves
   update paw.items i set state = 'closed', closed_on = t, closed_why = 'came', visit_date = v.sale_date, visit_unit = v.unit
@@ -330,7 +357,7 @@ begin
          coalesce(', ' || substring(x.appt_time from '(?i)\d{1,2}:\d{2}\s*[ap]m'), '') || coalesce(' (' || nullif(x.appt_type, '') || ')', '') || ' - not rescheduled',
          x.appt_date, coalesce(c.spend, 0)
     from (select ap.*, calldesk.norm_phone(ap.phone) p10 from calldesk.appointments ap
-           where ap.appt_date between t - 2 and t - 1 and ap.status ~* 'no.?show') y
+           where ap.appt_date between t - 2 and t - 1 and ap.status ~* 'no.?show' and not paw.is_blr(ap.clinic)) y
     cross join lateral (select y.p10 phone, y.appt_id, y.appt_date, y.appt_time, y.appt_type, y.client, y.pet, y.clinic) x
     left join _pc c on c.phone = x.phone
    where x.phone ~ '^[6-9]\d{9}$'
@@ -377,6 +404,7 @@ begin
      and not exists (select 1 from _op i where i.phone = n.phone and i.type = n.type and i.pet_id = n.pet_id)
   on conflict (phone, type, pet_id, cycle) do nothing;
   get diagnostics n_new = row_count;
+  update paw.items i set place = u.place from _un u where u.phone = i.phone and i.added_on = t and i.state = 'live' and u.place is not null and i.place is null and i.unit = u.unit;
 
   -- ---- 4. Runo calls since the number came on the list / into the Dump
   update paw.items i set calls_n = k.n, answered_n = k.ans, last_call_at = k.last_at, last_call_by = k.last_by
@@ -411,9 +439,12 @@ end $fn$;
 revoke all on function public.pd_overview(date, date), public.pd_list(text, text, text, text, text, text, int, int, text[], text, date, date) from public;
 grant execute on function public.pd_overview(date, date), public.pd_list(text, text, text, text, text, text, int, int, text[], text, date, date) to anon, authenticated;   -- each one checks the login itself
 
+delete from paw.daily where unit ~ 'UNMAPPED' or paw.is_blr(unit);
 select paw.daily_refresh('2024-01-01');
 -- refill the lists
 select paw.refresh() as result;
+revoke all on function paw.is_blr(text), paw.unit_of_clinic(text) from public, anon, authenticated;
+grant execute on function paw.is_blr(text), paw.unit_of_clinic(text) to vb_loader;
 commit;
 notify pgrst, 'reload schema';
 

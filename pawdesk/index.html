@@ -712,7 +712,7 @@ function listRow(r, today) {
   return `<tr class="click ${r.called ? "green" : "red"}" data-phone="${esc(r.phone)}">
     <td class="phone"><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></td>
     <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div></td>
-    <td class="hide-m">${esc(title(r.unit))}</td>
+    <td class="hide-m">${esc(title(r.unit))}${r.place ? `<div><span class="pill new">${esc(title(r.place))}</span></div>` : ""}</td>
     <td class="why">${why.map(x => `<div>${icon(x.type)}<span><b>${esc(TYPE_NAME[x.type])}</b>${x.type === "birthday" || x.type === "vaccine" ? ` for ${esc(title(x.pet))}` : ""}<br>${esc(x.reason)}</span></div>`).join("")}
       ${r.next_appt ? `<div><span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span></div>` : ""}</td>
     <td>${backendCalled(r.backend, today)}${calls || `<span class="mute">not called yet</span>`}</td>
@@ -754,7 +754,7 @@ function drawContact() {
   const row = S.list && S.list.rows.find(r => r.phone === c.phone);
   const table = (head, rows, none) => rows.length ? `<div class="tw"><table><thead><tr>${head.map(h => `<th class="${h === "Amount" ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<span class="mute">${none}</span>`;
   el.innerHTML = `<div class="shade"></div><div class="drawer ${old ? "" : "in"}" role="dialog" aria-label="Client details">
-    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc(d.units.map(title).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
+    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc((row && row.unit ? [title(row.unit) + (row.place ? ` (${title(row.place)} client)` : "")] : d.units.filter(u => !/UNMAPPED/.test(u)).map(title)).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
       <button class="ghost" id="cclose">Close</button></div>
     ${c.err ? `<div class="err">Could not load the details: ${esc(c.err)}</div>` : ""}
     ${!d ? (c.err ? "" : `<div class="empty">Loading…</div>`) : `
