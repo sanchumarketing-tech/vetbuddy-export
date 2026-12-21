@@ -541,6 +541,13 @@ function listPage() {
       ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
              : "Every Monday, clients who have not come move to the Dump. Birthdays and vaccines still ahead stay here until their date has passed."}</div>`;
 }
+// the backend team (Corefactor / Call Desk) called this number in the last 7 days: the day only
+function backendCalled(d, today) {
+  if (!d) return "";
+  const day = new Date(d + "T00:00:00"), name = day.toLocaleDateString("en-IN", { weekday: "long" }), t = new Date(today + "T00:00:00");
+  const thisWeek = daysSince(d, today) <= (t.getDay() + 6) % 7;          // weeks start on Monday
+  return `<div><span class="pill new">Backend Team called ${d === today ? "today" : thisWeek ? "this week " + name : "last " + name}</span></div>`;
+}
 function listRow(r, today) {
   const f = S.L, n = r.note, why = f.type ? r.reasons.slice().sort((a, b) => (b.type === f.type) - (a.type === f.type)) : r.reasons;
   const calls = r.today.map(c => `<span class="pill ${c.ok ? "g" : ""}">today ${esc(c.t)} ${esc(c.by)} · ${c.ok ? "answered" : "not answered"}</span>`).join("")
@@ -551,7 +558,7 @@ function listRow(r, today) {
     <td class="hide-m">${esc(title(r.unit))}</td>
     <td class="why">${why.map(x => `<div><span class="pill b">${esc(TYPE_NAME[x.type])}</span> ${esc(x.reason)}${x.type === "birthday" || x.type === "vaccine" ? ` <span class="mute">${esc(title(x.pet))}</span>` : ""}</div>`).join("")}
       ${r.next_appt ? `<div><span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span></div>` : ""}</td>
-    <td>${calls || `<span class="mute">not called yet</span>`}</td>
+    <td>${backendCalled(r.backend, today)}${calls || `<span class="mute">not called yet</span>`}</td>
     <td>${n ? `<span class="pill">${esc(n.outcome)}</span>${n.callback_date ? `<span class="pill ${n.callback_date <= today ? "r" : "b"}">${n.outcome === "Will visit" ? "visit" : "call back"} ${esc(fmtDate(n.callback_date))}</span>` : ""}<div class="mute">${esc(n.by || "")} · ${esc(fmtWhen(n.at, today))}${n.note ? " — " + esc(n.note) : ""}</div>` : `<span class="mute">no notes</span>`}</td></tr>`;
 }
 function wireList() {
@@ -591,6 +598,7 @@ function drawContact() {
     ${c.err ? `<div class="err">Could not load the details: ${esc(c.err)}</div>` : ""}
     ${!d ? (c.err ? "" : `<div class="empty">Loading…</div>`) : `
     ${d.reasons.length ? `<div class="reasons">${d.reasons.map(r => `<div><b>${esc(TYPE_NAME[r.type])}</b>${r.pet ? " · " + esc(title(r.pet)) : ""}: ${esc(r.reason)}</div>`).join("")}</div>` : ""}
+    ${backendCalled(d.backend, today)}
     <h3>Note after the call</h3>
     <div class="noteform">
       <div class="outcomes">${OUTCOMES.map(o => `<button type="button" data-cout="${esc(o)}" class="${f.outcome === o ? "on" : ""}">${esc(o)}</button>`).join("")}</div>

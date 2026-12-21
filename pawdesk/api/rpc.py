@@ -17,6 +17,12 @@ ALLOWED = {"lf_board", "lf_me", "lf_note_save", "lf_notes", "lf_agents", "lf_age
            "pd_home", "pd_list", "pd_contact", "pd_note_save"}      # PawDesk: Home, Sanchu Connect, Dump (sql/72)
 
 
+def backend_days(phones, token):
+    """{phone: last day the backend team called, within 7 days} - empty until sql/73 is in the database."""
+    status, raw = call_rpc("pd_backend", {"p_phones": phones}, token) if phones else (0, b"")
+    return json.loads(raw) if status == 200 else {}
+
+
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         token = read_cookie(self)
@@ -32,8 +38,11 @@ class handler(BaseHTTPRequestHandler):
         status, raw = call_rpc(fn, args, token)
         if fn == "pd_list" and status == 200:
             res = json.loads(raw)
-            for row in res.get("rows") or []:
+            rows = res.get("rows") or []
+            backend = backend_days([row["phone"] for row in rows], token)
+            for row in rows:
                 row["today"] = runo["calls"].get(row["phone"], [])
+                row["backend"] = backend.get(row["phone"])
             res["runo"] = {"checked": dt.datetime.fromtimestamp(runo["at"], IST).strftime("%H:%M"), "error": runo["err"]}
             raw = json.dumps(res).encode()
         if fn == "lf_me" and status == 200 and raw.strip() in (b"null", b""):
@@ -43,4 +52,11 @@ class handler(BaseHTTPRequestHandler):
             if fn in ("lf_board", "lf_me", "pd_home", "pd_list"):
                 return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
             return send(self, 403, {"message": "Only team leads can do this."})
+        if fn == "pd_contact" and status == 200:      # backend (Corefactor) calls: the day only, no agent and no time
+            res = json.loads(raw)
+            res["backend"] = backend_days([res.get("phone")], token).get(res.get("phone"))
+            for c in res.get("calls") or []:
+                if c.get("source") == "Corefactor":
+                    c.update(call_at=str(c["call_at"])[:10], by="Backend Team")
+            raw = json.dumps(res).encode()
         send(self, status, raw)
