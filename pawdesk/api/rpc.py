@@ -14,7 +14,7 @@ from _runo import IST, load_today  # noqa: E402
 from _supabase import call_rpc, read_cookie, read_json, send, session_cookie  # noqa: E402
 
 ALLOWED = {"lf_board", "lf_me", "lf_note_save", "lf_notes", "lf_agents", "lf_agent_save",
-           "pd_home", "pd_overview", "pd_list", "pd_contact", "pd_note_save"}      # PawDesk: Home, Sanchu Connect, Dump (sql/72)
+           "pd_home", "pd_overview", "pd_list", "pd_contact", "pd_note_save", "pd_day", "pd_pulse"}      # PawDesk: Home, Sanchu Connect, Dump (sql/72)
 
 
 def backend_days(phones, token):
@@ -87,7 +87,7 @@ class handler(BaseHTTPRequestHandler):
             return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
         if status in (401, 403) or b"not allowed" in raw[:300]:
             # signed out - or a team-lead page asked by an agent: the page checks lf_me to tell which
-            if fn in ("lf_board", "lf_me", "pd_home", "pd_overview", "pd_list"):
+            if fn in ("lf_board", "lf_me", "pd_home", "pd_overview", "pd_list", "pd_day", "pd_pulse"):
                 return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
             return send(self, 403, {"message": "Only team leads can do this."})
         if fn == "lf_board" and status == 200:

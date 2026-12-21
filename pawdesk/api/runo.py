@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _runo import IST, load_today, phone10  # noqa: E402
 from _supabase import call_rpc, read_cookie, read_json, send  # noqa: E402
 
+_mine = {}                   # (token, day) -> {phone: may this person see it}
 _seen_tokens = {}            # token -> (time checked, is a team lead) (saves a database call on every refresh)
 
 
@@ -37,8 +38,14 @@ def allowed(called, lead, token):
     """Today's called numbers this person may see: everything for a lead, their own units' clients for an agent."""
     if lead or not called:
         return called
-    status, raw = call_rpc("pd_visits", {"p_phones": called}, token)
-    return list(json.loads(raw)) if status == 200 else []
+    seen = _mine.setdefault((token, str(dt.date.today())), {})          # each number is asked for once a day
+    new = [p for p in called if p not in seen]
+    if new:
+        status, raw = call_rpc("pd_visits", {"p_phones": new}, token)
+        if status == 200:
+            ok = json.loads(raw)
+            seen.update({p: p in ok for p in new})
+    return [p for p in called if seen.get(p)]
 
 
 class handler(BaseHTTPRequestHandler):

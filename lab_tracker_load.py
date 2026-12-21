@@ -171,10 +171,12 @@ def main():
         cur.execute("savepoint paw")
         try:
             cur.execute("set local statement_timeout = '10min'")
-            cur.execute("select paw.refresh()")
-            log.info("Sanchu Connect lists: %s", cur.fetchone()[0])
+            cur.execute("select to_regprocedure('paw.refresh_daily()') is not null")
+            cur.execute("select paw.refresh_daily()" if cur.fetchone()[0] else "select paw.refresh()")      # once a day (sql/77)
+            res = cur.fetchone()[0]
+            log.info("Sanchu Connect lists: %s", res)
             cur.execute("select to_regprocedure('paw.daily_refresh(date)') is not null")
-            if cur.fetchone()[0]:          # Home: day totals of the last 45 days (sql/74)
+            if cur.fetchone()[0] and "skipped" not in res:          # Home: day totals of the last 45 days (sql/74)
                 cur.execute("select paw.daily_refresh()")
                 log.info("Home day totals: %s rows", cur.fetchone()[0])
         except Exception as e:  # noqa: BLE001

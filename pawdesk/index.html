@@ -260,7 +260,7 @@ function noteBar(id, v, d1, d2, today) {      // team leads: filter on the last 
 
 /* ---------------------------------------------------------------- login */
 function showLogin(msg) {
-  S.me = null; closeContact();
+  S.me = null; closeContact(); forgetDay();
   $("#app").innerHTML = `
     <form class="login" id="lf">
       ${FRIENDS}
@@ -299,7 +299,7 @@ async function loadRuno() {
   } catch (e) { S.runo = { ...S.runo, error: "Runo calls could not be checked: " + e.message }; }
   const firstTime = !S.runoSeen; S.runoSeen = true;
   if (S.list) addToday(S.list);
-  if (firstTime && isList()) loadList(true); else safeRender();       // the order (called last) needs today's calls
+  if (isList() && (firstTime || D.full)) loadList(true); else safeRender();       // the order (called last) needs today's calls
 }
 async function loadAgents() { try { S.agents = await rpc("lf_agents"); } catch (e) { if (e.message !== "signed out") S.amsg = { err: e.message }; } render(); }
 function stop() { S.timers.forEach(clearInterval); S.timers = []; }
@@ -310,10 +310,11 @@ async function start() {
   try { await loadBoard(); } catch (e) { if (e.message !== "signed out") $("#app").innerHTML = `<div class="empty" style="margin:40px">Could not load the board: ${esc(e.message)}</div>`; return; }
   try { const e = await first; if (e) throw e; S.pd = true; S.tab = "home"; render(); }            // Home, Sanchu Connect, Dump need sql/72
   catch (e) { if (e.message === "signed out") return; S.pd = e.status !== 404; S.homeErr = e.message; if (S.pd) { S.tab = "home"; render(); } }
-  S.timers.push(setInterval(() => { if (isList() && !document.hidden) loadList(true); }, 120000));
-  S.timers.push(setInterval(() => { if (S.pd) loadHome(); }, 15 * 60000));
-  S.timers.push(setInterval(loadRuno, 120000));                                   // today's calls: every 2 minutes
-  S.timers.push(setInterval(() => loadBoard().catch(() => {}), 15 * 60000));      // list + notes
+  S.timers.push(setInterval(pulse, 5 * 60000));                                    // new notes + backend calls
+  S.timers.push(setInterval(() => { if (D.off && isList() && !document.hidden) loadList(true); }, 120000));
+  S.timers.push(setInterval(() => { if (S.pd && !D.full && !document.hidden) loadHome(); }, 30 * 60000));
+  S.timers.push(setInterval(() => { if (!document.hidden) loadRuno(); }, 120000));                                   // today's calls: every 2 minutes
+  S.timers.push(setInterval(() => { if (!document.hidden) loadBoard().catch(() => {}); }, 15 * 60000));      // list + notes
 }
 // don't redraw under someone who is typing a note or filling the agent form
 let pending = false;
@@ -673,8 +674,77 @@ let listNo = 0, qTimer;
 function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", kind: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
 // today's calls (from /api/runo) on the rows of a list
 function addToday(d) { d.rows.forEach(r => { r.today = (S.runo.calls && S.runo.calls[r.phone]) || r.today || []; if (r.today.length) r.called = true; }); return d; }
-// answers are kept for a minute, so going back to a list shows it at once
-const kept = new Map();
+/* The day's lists are loaded once and kept in this tab; filters, search and counts then run here, without the database (sql/77).
+   Nothing is written to the computer. Only notes and backend calls are asked for again, every 5 minutes. */
+const D = { ver: null, rows: null, full: false, busy: false, off: false, appts: {}, notes: {}, backend: {}, since: null, vb: "" };
+function forgetDay() { Object.assign(D, { ver: null, rows: null, full: false, busy: false, off: false, appts: {}, notes: {}, backend: {}, since: null }); kept.clear(); contacts.clear(); }
+const unpack = r => ({ phone: r[0], client_name: r[1], unit: r[2], place: r[3], state: r[4], visits: r[5], calls_n: r[6], answered_n: r[7], last_call_at: r[8], last_call_by: r[9],
+  reasons: r[10].map(x => ({ type: x[0], pet: x[1], reason: x[2], due: x[3], bucket: x[4], kind: x[5], score: +x[6] || 0, unit: x[7] })) });
+async function loadDay() {
+  if (D.busy || D.off || D.full) return;
+  D.busy = true; const me = S.me && S.me.id;
+  try {
+    if (!D.rows) {
+      const [d, p] = await Promise.all([rpc("pd_day", { p_part: "small" }), rpc("pd_pulse")]);
+      if (!S.me || S.me.id !== me) return;
+      Object.assign(D, { ver: d.ver, rows: d.rows.map(unpack), appts: d.appts, vb: d.vetbuddy_to, at: null, left: d.churned }); addPulse(p);
+    }
+    while (D.left > 0) {
+      const d = await rpc("pd_day", { p_part: "churned", ...(D.at ? { p_score: D.at[0], p_id: D.at[1] } : {}) });
+      if (!S.me || S.me.id !== me) return;
+      if (d.ver !== D.ver) { forgetDay(); break; }
+      d.rows.forEach(r => D.rows.push(unpack(r))); D.at = [d.score, d.id]; D.left = d.n < 8000 ? 0 : D.left - d.n;
+    }
+    if (D.rows) { D.full = true; kept.clear(); }
+  } catch (e) { if (e.status === 404) D.off = true; }          // before sql/77: every click asks the database, as before
+  finally { D.busy = false; }
+  if (D.full && isList()) loadList(true);
+}
+function addPulse(p) { Object.assign(D.notes, p.notes); for (const k in p.backend) if (!(D.backend[k] > p.backend[k])) D.backend[k] = p.backend[k]; D.since = p.at; }
+async function pulse() {
+  if (!D.full || document.hidden) return;
+  try {
+    const p = await rpc("pd_pulse", { p_since: D.since });
+    if (p.ver !== D.ver) { forgetDay(); loadHome(); loadDay(); return; }       // the morning job has loaded a new day
+    addPulse(p); if (isList()) loadList(true);
+  } catch (e) { /* next time */ }
+}
+// the same answer as public.pd_list, worked out here
+function localList(f) {
+  const today = S.board.today, calls = S.runo.calls || {}, q = f.q.trim().toLowerCase(), types = {}, buckets = {}, kinds = {}, units = {}, all = { n: 0, called: 0 }, hit = [];
+  const inUnit = x => !f.unit || x.unit === f.unit;
+  for (const r of D.rows) {
+    if (r.state !== f.state) continue;
+    const called = r.calls_n > 0 || !!calls[r.phone], us = new Set(), ts = new Set(), ks = new Set(), bs = new Set();
+    let any = false, ok = false, due = "", score = 0;
+    for (const x of r.reasons) {
+      if (x.unit) us.add(x.unit);
+      if (!inUnit(x)) continue;
+      any = true; ts.add(x.type); if (x.kind) ks.add(x.type + "|" + x.kind); if (x.type === "churned" && x.bucket) bs.add(x.bucket);
+      if (f.type && (x.type !== f.type || (f.bucket && x.bucket !== f.bucket) || (f.kind && x.kind !== f.kind))) continue;
+      if (q && !`${r.client_name || ""} ${x.pet || ""} ${r.phone}`.toLowerCase().includes(q)) continue;
+      ok = true; if (x.due && x.due >= today && (!due || x.due < due)) due = x.due; if (x.score > score) score = x.score;
+    }
+    us.forEach(u => units[u] = (units[u] || 0) + 1);
+    if (!any) continue;
+    all.n++; if (called) all.called++;
+    ts.forEach(t => { const c = types[t] || (types[t] = { n: 0, called: 0 }); c.n++; if (called) c.called++; });
+    ks.forEach(k => { const [t, v] = k.split("|"); (kinds[t] || (kinds[t] = {}))[v] = (kinds[t][v] || 0) + 1; }); bs.forEach(v => buckets[v] = (buckets[v] || 0) + 1);
+    if (!ok) continue;
+    const note = D.notes[r.phone] || null;
+    if (f.note === "none" ? note : f.note === "any" ? !note : f.note && (!note || note.outcome !== f.note)) continue;
+    if (f.note !== "none" && (f.nfrom || f.nto)) { const d = note && new Date(note.at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); if (!d || (f.nfrom && d < f.nfrom) || (f.nto && d > f.nto)) continue; }
+    hit.push({ r, called, note, due, score, cb: !!(note && note.callback_date && note.callback_date <= today) });
+  }
+  const want = hit.filter(h => f.show === "red" ? !h.called : f.show === "green" ? h.called : f.show === "cb" ? h.cb : true);
+  want.sort((a, b) => a.called - b.called || b.cb - a.cb || (a.due || "9") .localeCompare(b.due || "9") || b.score - a.score || (a.r.phone < b.r.phone ? -1 : 1));
+  return { today, vetbuddy_to: D.vb, types, buckets, kinds, all, units: Object.keys(units).sort().map(u => ({ unit: u, n: units[u] })),
+    match: hit.length, match_called: hit.filter(h => h.called).length, cb_due: hit.filter(h => h.cb).length, shown: want.length,
+    rows: want.slice(f.page * 200, f.page * 200 + 200).map(h => { const rs = h.r.reasons.filter(inUnit);
+      return { ...h.r, reasons: rs, called: h.called, note: h.note, pets: [...new Set(rs.map(x => x.pet).filter(Boolean))].sort().join(", "), today: calls[h.r.phone] || [], backend: D.backend[h.r.phone], next_appt: D.appts[h.r.phone] }; }) };
+}
+// until the day is loaded, answers come from the database and are kept for a minute
+const kept = new Map(), contacts = new Map();
 function askList(f) {
   const args = { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, ...(f.kind ? { p_kind: f.kind } : {}), p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
       ...(f.note ? { p_note: f.note } : {}), ...(f.nfrom && f.note !== "none" ? { p_note_from: f.nfrom } : {}), ...(f.nto && f.note !== "none" ? { p_note_to: f.nto } : {}) };
@@ -689,6 +759,8 @@ function askList(f) {
 }
 async function loadList(quiet) {
   const my = ++listNo;
+  if (D.full) { S.list = localList(S.L); S.listErr = ""; S.busy = false; if (isList()) { if (quiet) safeRender(); else keepSearch(render); } return; }
+  loadDay();
   if (quiet) kept.clear();
   const it = askList(S.L);
   if (it.done) { S.list = it.done; S.listErr = ""; S.busy = false; if (isList()) keepSearch(render); return; }
@@ -772,7 +844,7 @@ function wireList() {
   $$("[data-page]").forEach(el => el.onclick = async () => { S.L.page = +el.dataset.page; await loadList(); scrollTo(0, 0); });
   $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
   $("#lrefresh").onclick = async () => { kept.clear(); await loadRuno(); loadList(); };
-  $$(".lists [data-type]").forEach(el => el.onpointerenter = () => askList({ ...S.L, type: el.dataset.type, bucket: "", kind: "", page: 0 }));     // starts loading before the click
+  $$(".lists [data-type]").forEach(el => el.onpointerenter = () => D.full || askList({ ...S.L, type: el.dataset.type, bucket: "", kind: "", page: 0 }));     // starts loading before the click
   $$("tr[data-phone]").forEach(el => el.onclick = e => { if (!e.target.closest("a")) openContact(el.dataset.phone); });
 }
 
@@ -783,8 +855,8 @@ async function openContact(phone) {
   await loadContact(phone);
 }
 async function loadContact(phone) {
-  let d = null, err = "";
-  try { d = await rpc("pd_contact", { p_phone: phone }); } catch (e) { err = e.message; }
+  let d = contacts.get(phone) || null, err = "";
+  if (!d) try { d = await rpc("pd_contact", { p_phone: phone }); contacts.set(phone, d); } catch (e) { err = e.message; }
   if (S.contact && S.contact.phone === phone) { S.contact.d = d || S.contact.d; S.contact.err = err; drawContact(); }
 }
 const fullDate = d => d ? new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -837,7 +909,7 @@ function drawContact() {
       c.nf = { outcome: "", date: "", text: "" }; c.msg = { ok: "Note saved." };
     } catch (e) { c.msg = { err: e.message }; }
     c.saving = false; if (S.contact !== c) return;
-    drawContact(); if (c.msg.ok) { loadContact(c.phone); loadList(true); }
+    drawContact(); if (c.msg.ok) { contacts.delete(c.phone); loadContact(c.phone); if (D.full) pulse(); else loadList(true); }
   };
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && S.contact) closeContact(); });
