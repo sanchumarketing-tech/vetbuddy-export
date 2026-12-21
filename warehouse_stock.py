@@ -269,7 +269,7 @@ def verify(b, grid):
     need, stock, nt, ns = defaultdict(float), {}, 0, 0
     cols = {}
     for name in units:   # limits = the last "10 Days Max / Med / Min" before the unit name
-        c = first.index(name); m = max(i for i in range(c) if head[i] == "10 Days Max"); cols[name] = (m, m + 1, m + 2, c + 1, c + 2, c + 3)
+        c = first.index(name); m = max(i for i in range(c) if head[i] == "10 Days Max"); cols[name] = (m, m + 1, m + 2, c + 1, c + 2, head.index("CS-MAX", c))
     for r in mm:
         for u, name in enumerate(units):
             mx, md, mn, t, st, q = (r[c] for c in cols[name])
