@@ -65,18 +65,23 @@ class handler(BaseHTTPRequestHandler):
         fn, args = body.get("fn"), body.get("args") or {}
         if fn not in ALLOWED or not isinstance(args, dict):
             return send(self, 400, {"message": "unknown request"})
-        if fn == "pd_list":             # green = called: today's calls come from the live Runo sheet, never from the page
-            runo = load_today()
-            args = {**args, "p_called": list(runo["calls"])}
+        given = body.get("called")      # today's called numbers, as /api/runo gave them to the page: no wait for the Runo sheet
+        given = [p for p in given if isinstance(p, str) and p.isdigit() and len(p) == 10][:5000] if isinstance(given, list) else None
+        if fn == "pd_list":
+            runo = load_today() if given is None else None
+            args = {**args, "p_called": given if given is not None else list(runo["calls"])}
         status, raw = call_rpc(fn, args, token)
         if fn == "pd_list" and status == 200:
             res = json.loads(raw)
             rows = res.get("rows") or []
-            backend = backend_days([row["phone"] for row in rows], token)
-            for row in rows:
-                row["today"] = runo["calls"].get(row["phone"], [])
-                row["backend"] = backend.get(row["phone"])
-            res["runo"] = {"checked": dt.datetime.fromtimestamp(runo["at"], IST).strftime("%H:%M"), "error": runo["err"]}
+            if not res.get("has_backend"):          # before sql/77
+                backend = backend_days([row["phone"] for row in rows], token)
+                for row in rows:
+                    row["backend"] = backend.get(row["phone"])
+            if runo:
+                for row in rows:
+                    row["today"] = runo["calls"].get(row["phone"], [])
+                res["runo"] = {"checked": dt.datetime.fromtimestamp(runo["at"], IST).strftime("%H:%M"), "error": runo["err"]}
             raw = json.dumps(res).encode()
         if fn == "lf_me" and status == 200 and raw.strip() in (b"null", b""):
             return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))

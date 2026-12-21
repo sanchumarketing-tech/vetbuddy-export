@@ -149,6 +149,9 @@
   .checks { display:flex; flex-wrap:wrap; gap:6px 16px; margin:12px 0; } label.check { display:flex; gap:6px; align-items:center; font-size:14px; color:var(--ink); }
   .warntext { color:var(--red); }
 
+  .wait > div { display:grid; grid-template-columns:130px 1fr 2fr; gap:24px; padding:20px 14px; border-bottom:1px solid var(--line); } .wait i { height:14px; border-radius:7px; background:#e3ecf4; animation:pulse 1.1s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity:.45; } } @media (prefers-reduced-motion:reduce) { .wait i { animation:none; } }
+
   /* one client */
   .shade { position:fixed; inset:0; background:rgba(18,40,63,.45); z-index:20; }
   .drawer { position:fixed; top:0; right:0; bottom:0; width:min(800px, 100vw); background:var(--card); z-index:21; overflow-y:auto; padding:0 24px 40px; }
@@ -206,8 +209,8 @@ function title(s) { if (/UNMAPPED/.test(s)) return "Unit not recorded"; return S
 const came = n => n ? `<div class="came">Came ${n === 1 ? "once" : Number(n).toLocaleString("en-IN") + " times"}</div>` : "";
 const isLead = () => S.me && S.me.role === "lead";
 
-async function rpc(fn, args) {
-  const r = await fetch("/api/rpc", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ fn, args: args || {} }) });
+async function rpc(fn, args, more) {
+  const r = await fetch("/api/rpc", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ fn, args: args || {}, ...more }) });
   if (r.status === 401) { stop(); showLogin(); throw new Error("signed out"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.message || ("Error " + r.status)); e.status = r.status; throw e; }
@@ -284,24 +287,28 @@ function showLogin(msg) {
 async function logout() { stop(); await fetch("/api/logout", { method: "POST", credentials: "same-origin" }); showLogin(); }
 
 /* ---------------------------------------------------------------- data */
-async function loadBoard() { S.board = await rpc("lf_board"); S.me = S.board.me; await loadRuno(); }
+async function loadBoard() { S.board = await rpc("lf_board"); S.me = S.board.me; loadRuno(); }      // the Runo sheet is slow: nothing waits for it
 async function loadRuno() {
   if (!S.board) return;
-  const phones = [...new Set(S.board.rows.map(r => r.phone).filter(Boolean))];
+  const phones = [...new Set(S.board.rows.map(r => r.phone).concat(S.list ? S.list.rows.map(r => r.phone) : []).filter(Boolean))];
   try {
-    const r = await fetch("/api/runo", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ phones }) });
+    const r = await fetch("/api/runo", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ phones, all: true }) });
     if (r.status === 401) { stop(); showLogin(); return; }
+    if (!r.ok) throw new Error("error " + r.status);
     S.runo = await r.json();
   } catch (e) { S.runo = { ...S.runo, error: "Runo calls could not be checked: " + e.message }; }
-  safeRender();
+  const firstTime = !S.runoSeen; S.runoSeen = true;
+  if (S.list) addToday(S.list);
+  if (firstTime && isList()) loadList(true); else safeRender();       // the order (called last) needs today's calls
 }
 async function loadAgents() { try { S.agents = await rpc("lf_agents"); } catch (e) { if (e.message !== "signed out") S.amsg = { err: e.message }; } render(); }
 function stop() { S.timers.forEach(clearInterval); S.timers = []; }
 async function start() {
   stop();
   $("#app").innerHTML = `<div class="empty" style="margin:40px">Loading…</div>`;
+  const first = fetchHome(true).then(() => null, e => e);          // at the same time as the board
   try { await loadBoard(); } catch (e) { if (e.message !== "signed out") $("#app").innerHTML = `<div class="empty" style="margin:40px">Could not load the board: ${esc(e.message)}</div>`; return; }
-  try { await fetchHome(true); S.pd = true; S.tab = "home"; render(); }            // Home, Sanchu Connect, Dump need sql/72
+  try { const e = await first; if (e) throw e; S.pd = true; S.tab = "home"; render(); }            // Home, Sanchu Connect, Dump need sql/72
   catch (e) { if (e.message === "signed out") return; S.pd = e.status !== 404; S.homeErr = e.message; if (S.pd) { S.tab = "home"; render(); } }
   S.timers.push(setInterval(() => { if (isList() && !document.hidden) loadList(true); }, 120000));
   S.timers.push(setInterval(() => { if (S.pd) loadHome(); }, 15 * 60000));
@@ -664,14 +671,34 @@ function wireHome() {
 /* ---------------------------------------------------------------- Sanchu Connect + Dump (sql/72) */
 let listNo = 0, qTimer;
 function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", kind: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
+// today's calls (from /api/runo) on the rows of a list
+function addToday(d) { d.rows.forEach(r => { r.today = (S.runo.calls && S.runo.calls[r.phone]) || r.today || []; if (r.today.length) r.called = true; }); return d; }
+// answers are kept for a minute, so going back to a list shows it at once
+const kept = new Map();
+function askList(f) {
+  const args = { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, ...(f.kind ? { p_kind: f.kind } : {}), p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
+      ...(f.note ? { p_note: f.note } : {}), ...(f.nfrom && f.note !== "none" ? { p_note_from: f.nfrom } : {}), ...(f.nto && f.note !== "none" ? { p_note_to: f.nto } : {}) };
+  const key = JSON.stringify(args), old = kept.get(key);
+  if (old && Date.now() - old.at < 60000) return old;
+  const it = { at: Date.now(), done: null };
+  it.wait = rpc("pd_list", args, { called: Object.keys(S.runo.calls || {}) }).then(r => it.done = addToday(r), e => { kept.delete(key); throw e; });
+  it.wait.catch(() => {});
+  if (kept.size > 60) kept.clear();
+  kept.set(key, it);
+  return it;
+}
 async function loadList(quiet) {
-  const my = ++listNo, f = S.L;
+  const my = ++listNo;
+  if (quiet) kept.clear();
+  const it = askList(S.L);
+  if (it.done) { S.list = it.done; S.listErr = ""; S.busy = false; if (isList()) keepSearch(render); return; }
+  if (!quiet) { S.busy = true; if (S.list && isList()) keepSearch(render); }       // answer the click at once
   try {
-    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, ...(f.kind ? { p_kind: f.kind } : {}), p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
-      ...(f.note ? { p_note: f.note } : {}), ...(f.nfrom && f.note !== "none" ? { p_note_from: f.nfrom } : {}), ...(f.nto && f.note !== "none" ? { p_note_to: f.nto } : {}) });
+    const r = await it.wait;
     if (my !== listNo) return;
     S.list = r; S.listErr = "";
   } catch (e) { if (my !== listNo || e.message === "signed out") return; S.listErr = e.message; }
+  S.busy = false;
   if (isList()) { if (quiet) safeRender(); else keepSearch(render); }
 }
 function keepSearch(fn) {          // redraw without losing the cursor in the search box
@@ -682,6 +709,7 @@ function listPage() {
   const f = S.L, d = S.list, dump = f.state === "dump";
   if (!d) return `<div class="empty">${S.listErr ? "Could not load the list: " + esc(S.listErr) : "Loading…"}</div>`;
   const card = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}" aria-pressed="${f.type === k}"><span class="hd"><b style="color:var(--ink)">${num(x && x.n)}</b>${icon(k || "live")}</span>${name}<span class="meter"><i style="width:${x && x.n ? 100 * x.called / x.n : 0}%"></i></span><small>${num(x && x.called)} called</small></button>`;
+  const cnt = n => S.busy ? "…" : num(n);
   const seg = (k, v) => `<button data-lshow="${k}" class="${f.show === k ? "on" : ""}">${v}</button>`;
   return `
     <h2>${dump ? "Dump" : "Sanchu Connect"}</h2>
@@ -690,15 +718,15 @@ function listPage() {
     <div class="lists">${card("", "All clients", d.all)}${TYPES.map(([k, v]) => card(k, v, d.types[k])).join("")}</div>
     ${KINDS[f.type] && d.kinds && d.kinds[f.type] ? `<div class="split" role="group" aria-label="Split">${[["", "All", d.types[f.type] && d.types[f.type].n]].concat(KINDS[f.type].map(([k, v]) => [k, v, d.kinds[f.type][k] || 0])).map(([k, v, n]) => `<button data-kind="${k}" class="${f.kind === k ? "on" : ""}" aria-pressed="${f.kind === k}"><b>${num(n)}</b>${v}</button>`).join("")}</div>` : ""}
     <div class="bar">
-      <div class="seg">${seg("all", `All (${num(d.match)})`)}${seg("red", `Not called (${num(d.match - d.match_called)})`)}${seg("green", `Called (${num(d.match_called)})`)}${seg("cb", `Call back due (${num(d.cb_due)})`)}</div>
+      <div class="seg">${seg("all", `All (${cnt(d.match)})`)}${seg("red", `Not called (${cnt(d.match - d.match_called)})`)}${seg("green", `Called (${cnt(d.match_called)})`)}${seg("cb", `Call back due (${cnt(d.cb_due)})`)}</div>
       ${f.type === "churned" ? `<label>Last visit <select id="lbucket"><option value="">All</option>${BUCKETS.map(([k, v]) => `<option value="${k}" ${f.bucket === k ? "selected" : ""}>${v} (${num(d.buckets[k])})</option>`).join("")}</select></label>` : ""}
       ${d.units.length > 1 || f.unit ? `<label>Unit <select id="lunit"><option value="">All units</option>${d.units.map(u => `<option value="${esc(u.unit)}" ${f.unit === u.unit ? "selected" : ""}>${esc(title(u.unit))} (${num(u.n)})</option>`).join("")}</select></label>` : ""}
       ${isLead() && S.ov ? noteBar("ln", f.note, f.nfrom, f.nto, d.today) : ""}
       <input type="search" id="lq" placeholder="Search pet, parent, phone" value="${esc(f.q)}">
       <button class="ghost" id="lrefresh">↻ Runo</button>
-      <span class="count">Runo checked ${esc(d.runo ? d.runo.checked : "—")}</span>
+      <span class="count">Runo checked ${esc(S.runo.checked || (d.runo ? d.runo.checked : "—"))}</span>
     </div>
-    ${d.rows.length ? `<div class="tw"><table>
+    ${S.busy ? `<div class="tw wait" role="status" aria-label="Loading">${"<div><i></i><i></i><i></i></div>".repeat(7)}</div>` : d.rows.length ? `<div class="tw"><table>
       <thead><tr><th>Phone</th><th>Pet / parent</th><th class="hide-m">Unit</th><th>Reason to call</th><th>Runo calls</th><th>Last note</th></tr></thead>
       <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
       ${d.shown > 200 ? `<div class="bar" style="margin-top:12px"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
@@ -743,7 +771,8 @@ function wireList() {
   }
   $$("[data-page]").forEach(el => el.onclick = async () => { S.L.page = +el.dataset.page; await loadList(); scrollTo(0, 0); });
   $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
-  $("#lrefresh").onclick = () => loadList();
+  $("#lrefresh").onclick = async () => { kept.clear(); await loadRuno(); loadList(); };
+  $$(".lists [data-type]").forEach(el => el.onpointerenter = () => askList({ ...S.L, type: el.dataset.type, bucket: "", kind: "", page: 0 }));     // starts loading before the click
   $$("tr[data-phone]").forEach(el => el.onclick = e => { if (!e.target.closest("a")) openContact(el.dataset.phone); });
 }
 

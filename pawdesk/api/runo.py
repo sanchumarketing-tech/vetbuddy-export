@@ -6,6 +6,7 @@ database is not used for this. The answer is kept 60 seconds, so many open board
 Signed-in users only (PawDesk login).
 """
 import datetime as dt
+import json
 import os
 import sys
 import time
@@ -15,27 +16,42 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _runo import IST, load_today, phone10  # noqa: E402
 from _supabase import call_rpc, read_cookie, read_json, send  # noqa: E402
 
-_seen_tokens = {}            # token -> time checked (saves a database call on every refresh)
+_seen_tokens = {}            # token -> (time checked, is a team lead) (saves a database call on every refresh)
 
 
 def signed_in(token):
+    """None = signed out, else True for a team lead, False for an agent."""
     t = _seen_tokens.get(token)
-    if t and time.time() - t < 600:
-        return True
+    if t and time.time() - t[0] < 600:
+        return t[1]
     status, raw = call_rpc("lf_me", {}, token)
-    ok = status == 200 and raw.strip() not in (b"null", b"")
-    if ok:
-        _seen_tokens[token] = time.time()
-    return ok
+    if status != 200 or raw.strip() in (b"null", b""):
+        return None
+    me = json.loads(raw)
+    lead = isinstance(me, dict) and me.get("role") == "lead"
+    _seen_tokens[token] = (time.time(), lead)
+    return lead
+
+
+def allowed(called, lead, token):
+    """Today's called numbers this person may see: everything for a lead, their own units' clients for an agent."""
+    if lead or not called:
+        return called
+    status, raw = call_rpc("pd_visits", {"p_phones": called}, token)
+    return list(json.loads(raw)) if status == 200 else []
 
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         token = read_cookie(self)
-        if not token or not signed_in(token):
+        lead = signed_in(token) if token else None
+        if lead is None:
             return send(self, 401, {"message": "signed out"})
-        phones = read_json(self, limit=200_000).get("phones") or []
+        body = read_json(self, limit=200_000)
+        phones = body.get("phones") or []
         c = load_today()
+        if body.get("all"):
+            phones = list(phones) + allowed(list(c["calls"]), lead, token)
         out = {p: c["calls"][p] for p in {phone10(x) for x in phones if x} if p in c["calls"]}
         send(self, 200, {"day": str(c["day"]), "checked": dt.datetime.fromtimestamp(c["at"], IST).strftime("%H:%M"),
                          "calls_today": c["rows"], "error": c["err"], "calls": out})
