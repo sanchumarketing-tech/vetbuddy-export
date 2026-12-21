@@ -9,6 +9,7 @@
 --      Last visit at Palavakkam -> Adyar, shown as "Palavakkam". Last visit at Koramangala / Whitefield -> not listed.
 --      A Bangalore or Palavakkam client who later came to another unit belongs to that unit.
 --   3. Everything from 74: paw.daily + pd_overview (Home for any dates), notes filter in pd_list. The list is faster for 50,000 rows.
+--   4. Deceased pets are never listed or named, on the Lab Desk too.
 --   No bills, calls or notes are changed. Run once in pgAdmin on the Supabase database (F5). Safe to run again.
 -- =====================================================================
 begin;
@@ -262,8 +263,8 @@ begin
   create index on _pc (phone);
   analyze _pc;
   -- people already on a list follow their latest visit too
-  update paw.items i set unit = c.unit, place = c.place from _pc c
-   where c.phone = i.phone and i.state <> 'closed' and i.type in ('churned', 'high') and (i.unit, i.place) is distinct from (c.unit, c.place);
+  update paw.items i set unit = c.unit, place = c.place, pet_name = c.pet_name from _pc c
+   where c.phone = i.phone and i.state <> 'closed' and i.type in ('churned', 'high') and (i.unit, i.place, i.pet_name) is distinct from (c.unit, c.place, c.pet_name);
   update paw.items i set unit = p.unit, place = p.place from _pp p
    where p.pet_id = i.pet_id and p.phone = i.phone and i.state <> 'closed' and i.type in ('birthday', 'vaccine') and (i.unit, i.place) is distinct from (p.unit, p.place);
 
@@ -362,6 +363,7 @@ begin
     cross join lateral (select y.p10 phone, y.appt_id, y.appt_date, y.appt_time, y.appt_type, y.client, y.pet, y.clinic) x
     left join _pc c on c.phone = x.phone
    where x.phone ~ '^[6-9]\d{9}$'
+     and not exists (select 1 from calldesk.deceased_pets d where d.pet_id = paw.pet_no(x.pet))
      and not exists (select 1 from _blk b where b.phone = x.phone)
      and not exists (select 1 from _ps s where s.phone = x.phone and s.sale_date >= x.appt_date)
      and not exists (select 1 from calldesk.appointments b where calldesk.norm_phone(b.phone) = x.phone and b.appt_id <> x.appt_id
@@ -374,7 +376,7 @@ begin
          null, p.spend
     from _pc c join _pp p on p.phone = c.phone
     join lateral (select coalesce(s.pet_name, 'Another pet') pet_name, s.sale_date, s.unit from _ps s
-                   where s.phone = c.phone and s.pet_id <> p.pet_id and s.sale_date >= m1 order by s.sale_date desc limit 1) b on true
+                   where s.phone = c.phone and s.pet_id <> p.pet_id and s.sale_date >= m1 and exists (select 1 from _pp z where z.pet_id = s.pet_id) order by s.sale_date desc limit 1) b on true
    where c.pets between 2 and 9 and p.last_visit < m1 and p.last_visit >= t - 365;
 
   create index on _pn (phone);
@@ -442,6 +444,19 @@ grant execute on function public.pd_overview(date, date), public.pd_list(text, t
 
 delete from paw.daily where unit ~ 'UNMAPPED' or paw.is_blr(unit);
 select paw.daily_refresh('2024-01-01');
+-- a deceased pet never gets on the Lab Desk (lab.refresh rebuilds the board every morning and did not check)
+create or replace function lab.skip_deceased() returns trigger language plpgsql security definer set search_path = lab, public as $$
+begin
+  if exists (select 1 from calldesk.deceased_pets d where d.pet_id = new.pet_id::text) then return null; end if;
+  return new;
+end $$;
+revoke all on function lab.skip_deceased() from public, anon, authenticated;
+drop trigger if exists board_skip_deceased on lab.board;
+create trigger board_skip_deceased before insert on lab.board for each row execute function lab.skip_deceased();
+delete from lab.board b using calldesk.deceased_pets d where d.pet_id = b.pet_id::text;
+
+-- "Other pets" rows are written again, so none of them names a deceased pet
+delete from paw.items where type = 'otherpet' and state = 'live' and calls_n = 0;
 -- refill the lists
 select paw.refresh() as result;
 revoke all on function paw.is_blr(text), paw.unit_of_clinic(text) from public, anon, authenticated;

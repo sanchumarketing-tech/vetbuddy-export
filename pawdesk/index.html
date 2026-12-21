@@ -152,7 +152,7 @@
   .drawer .head h2 { font-size:27px; margin:0; } .drawer .head .mute { color:#c9dff2; font-size:14px; } .drawer .head a { color:#fff; font:700 23px/1.4 var(--display); }
   .drawer h3 { font:600 18px/1.2 var(--display); margin:24px 0 8px; } .drawer table { font-size:14px; } .drawer td, .drawer th { padding:7px 10px; }
   .pets { display:grid; grid-template-columns:repeat(auto-fill, minmax(225px, 1fr)); gap:10px; }
-  .pets > div { background:var(--bg); border-radius:12px; padding:11px 13px; font-size:13.5px; display:flex; gap:11px; } .pets b { font-size:16px; } .pets > div.dead { opacity:.6; } .pets .ico { background:#fff; }
+  .pets > div { background:var(--bg); border-radius:12px; padding:11px 13px; font-size:13.5px; display:flex; gap:11px; } .pets b { font-size:16px; } .pets .ico { background:#fff; }
   .reasons { background:var(--amber-soft); border-radius:10px; padding:10px 14px; font-size:14.5px; margin-bottom:10px; }
 
   /* sign in */
@@ -770,9 +770,9 @@ function drawContact() {
       <div class="history">${d.notes.map(x => `<div><b>${esc(x.outcome)}</b>${x.callback_date ? " · " + esc(fmtDate(x.callback_date)) : ""} — ${esc(x.by || "")}, ${esc(fmtWhen(x.at, today))}${x.note ? ": " + esc(x.note) : ""}</div>`).join("")}</div>
     </div>
     <h3>Pets (${d.pets.length})</h3>
-    ${d.pets.length ? `<div class="pets">${d.pets.map(p => `<div class="${p.deceased ? "dead" : ""}"><span class="ico">${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</span><div><b>${esc(title(p.name))}</b>${p.deceased ? ` <span class="pill">Deceased</span>` : ""}
+    ${d.pets.length ? `<div class="pets">${d.pets.map(p => `<div><span class="ico">${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</span><div><b>${esc(title(p.name))}</b>
       <div class="mute">${esc([p.species, p.breed, p.sex].filter(Boolean).map(title).join(" · "))}</div>
-      <div>${[p.dob ? `Born ${fullDate(p.dob)}${p.deceased ? "" : ` (${age(p.dob, today)})`}` : "", p.weight ? Number(p.weight) + " kg" : ""].filter(Boolean).map(esc).join(" · ")}</div>
+      <div>${[p.dob ? `Born ${fullDate(p.dob)} (${age(p.dob, today)})` : "", p.weight ? Number(p.weight) + " kg" : ""].filter(Boolean).map(esc).join(" · ")}</div>
       <div>Last visit ${esc(fullDate(p.last))} · ${num(p.visits)} visit day${p.visits === 1 ? "" : "s"} · ${rs(p.spend)}</div></div></div>`).join("")}</div>` : `<span class="mute">No pets in VetBuddy bills.</span>`}
     <h3>Vaccines</h3>
     ${table(["Date", "Pet", "Vaccine", "Unit"], d.vaccines.map(v => `<tr><td>${esc(fullDate(v.d))}</td><td>${esc(title(v.pet))}</td><td>${esc(v.item)}</td><td>${esc(title(v.unit))}</td></tr>`), "No vaccine records at Sanchu.")}

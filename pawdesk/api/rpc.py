@@ -23,6 +23,32 @@ def backend_days(phones, token):
     return json.loads(raw) if status == 200 else {}
 
 
+def hide_deceased(res):
+    """Nothing about a deceased pet leaves the server: not its card, bills, vaccines, appointments or name (21 Dec 2026)."""
+    dead = [p for p in res.get("pets") or [] if p.get("deceased")]
+    if not dead:
+        return
+    alive = [p for p in res["pets"] if not p.get("deceased")]
+    key = lambda n: (n or "").strip().lower()
+    ids, names = {p["pet_id"] for p in dead}, {key(p.get("name")) for p in dead} - {key(p.get("name")) for p in alive} - {""}
+    res["pets"] = alive
+    res["vaccines"] = [v for v in res.get("vaccines") or [] if v.get("pet_id") not in ids]
+    res["appointments"] = [a for a in res.get("appointments") or [] if key(a.get("pet")) not in names]
+    res["reasons"] = [x for x in res.get("reasons") or [] if key(x.get("pet")) not in names]
+    bills = []
+    for b in res.get("bills") or []:
+        pets = [n for n in (b.get("pets") or "").split(", ") if n]
+        keep = [n for n in pets if key(n) not in names]
+        if keep or not pets:                      # a bill for a deceased pet only is left out
+            bills.append({**b, "pets": ", ".join(keep)})
+    res["bills_n"] = max(len(bills), (res.get("bills_n") or 0) - (len(res.get("bills") or []) - len(bills)))
+    res["bills"] = bills
+    if alive:
+        res["first"] = min(p["first"] for p in alive)
+        res["last"] = max(p["last"] for p in alive)
+        res["spend"] = sum(p.get("spend") or 0 for p in alive)
+
+
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         token = read_cookie(self)
@@ -58,5 +84,6 @@ class handler(BaseHTTPRequestHandler):
             for c in res.get("calls") or []:
                 if c.get("source") == "Corefactor":
                     c.update(call_at=str(c["call_at"])[:10], by="Backend Team")
+            hide_deceased(res)
             raw = json.dumps(res).encode()
         send(self, status, raw)
