@@ -54,6 +54,25 @@
   .seg button + button { border-left:0; }
   .seg button.on { background:var(--brand-soft); color:var(--brand); border-color:var(--brand); }
   .subnav { margin-bottom:12px; }
+  .lists { display:grid; grid-template-columns:repeat(auto-fill, minmax(165px, 1fr)); gap:10px; margin-bottom:12px; }
+  .lists button { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; color:var(--ink); }
+  .lists button.on { border-color:var(--brand); box-shadow:0 0 0 3px var(--brand-soft); }
+  .lists b { display:block; font-size:22px; line-height:1.2; font-variant-numeric:tabular-nums; }
+  .lists small { color:var(--mute); display:block; }
+  .lists small.gr { color:var(--green); }
+  tr.click { cursor:pointer; } tr.click:hover > td { background:var(--brand-soft); }
+  .why { font-size:13px; max-width:520px; } .why div + div { margin-top:4px; }
+  tr.tot td { font-weight:700; background:#fafbfb; }
+  .up { color:var(--green); } .down { color:var(--red); }
+  .shade { position:fixed; inset:0; background:rgba(20,30,28,.35); z-index:20; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(760px, 100vw); background:var(--card); z-index:21; overflow-y:auto; padding:18px 20px 40px; box-shadow:-8px 0 30px rgba(0,0,0,.15); }
+  .drawer h2 { font-size:19px; margin:0; } .drawer h3 { font-size:14px; margin:20px 0 6px; }
+  .drawer .head { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+  .drawer .phone { font-size:20px; margin:8px 0; } .drawer .phone a { color:var(--brand); }
+  .pets { display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:8px; }
+  .pets > div { border:1px solid var(--line); border-radius:10px; padding:9px 11px; font-size:12.5px; }
+  .pets > div.dead { opacity:.6; } .drawer table { font-size:12.5px; } .drawer td, .drawer th { padding:6px 8px; }
+  .reasons { background:var(--amber-soft); border:1px solid #f1d39a; border-radius:8px; padding:8px 12px; font-size:13px; }
   .bar input[type=search] { min-width:220px; }
   .bar label { font-size:13px; color:var(--mute); display:flex; gap:5px; align-items:center; }
   .bar .count { margin-left:auto; color:var(--mute); font-size:12.5px; }
@@ -111,6 +130,7 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="drawer"></div>
 <script>
 "use strict";
 const UNITS = ["ADYAR", "ANNA NAGAR", "NEELANGARAI", "VELACHERY", "VALASARAVAKKAM", "CH VET ON WHEELS", "COIMBATORE", "CBE VET ON WHEELS", "MADURAI", "MADURAI VET ON WHEELS", "TRICHY"];
@@ -121,7 +141,8 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, neverOnly: false, q: "", timers: [],
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
-            agents: null, af: null, amsg: null, aunit: "" };
+            agents: null, af: null, amsg: null, aunit: "",
+            pd: false, home: null, L: { state: "live", type: "", unit: "", bucket: "", show: "all", q: "", limit: 200 }, list: null, listErr: "", contact: null };
 
 function fmtDate(d) { if (!d) return ""; return new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); }
 function fmtTime(t) { if (!t) return ""; return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
@@ -134,13 +155,13 @@ async function rpc(fn, args) {
   const r = await fetch("/api/rpc", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ fn, args: args || {} }) });
   if (r.status === 401) { stop(); showLogin(); throw new Error("signed out"); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.message || ("Error " + r.status));
+  if (!r.ok) { const e = new Error(j.message || ("Error " + r.status)); e.status = r.status; throw e; }
   return j;
 }
 
 /* ---------------------------------------------------------------- login */
 function showLogin(msg) {
-  S.me = null;
+  S.me = null; closeContact();
   $("#app").innerHTML = `
     <form class="login" id="lf">
       <img class="logo" src="/logo.png" alt="Sanchu Animal Hospital">
@@ -183,6 +204,10 @@ async function start() {
   stop();
   $("#app").innerHTML = `<div class="empty" style="margin:40px">Loading…</div>`;
   try { await loadBoard(); } catch (e) { if (e.message !== "signed out") $("#app").innerHTML = `<div class="empty" style="margin:40px">Could not load the board: ${esc(e.message)}</div>`; return; }
+  try { S.home = await rpc("pd_home"); S.pd = true; S.tab = "home"; render(); }            // Home, Sanchu Connect, Dump need sql/72
+  catch (e) { if (e.message === "signed out") return; S.pd = e.status !== 404; S.homeErr = e.message; if (S.pd) { S.tab = "home"; render(); } }
+  S.timers.push(setInterval(() => { if (isList() && !document.hidden) loadList(true); }, 120000));
+  S.timers.push(setInterval(() => { if (S.pd) loadHome(); }, 15 * 60000));
   S.timers.push(setInterval(loadRuno, 120000));                                   // today's calls: every 2 minutes
   S.timers.push(setInterval(() => loadBoard().catch(() => {}), 15 * 60000));      // list + notes
 }
@@ -190,7 +215,7 @@ async function start() {
 let pending = false;
 function safeRender() {
   const a = document.activeElement;
-  if (a && a.closest && a.closest(".noteform, .agentform") && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) { pending = true; return; }
+  if (a && a.closest && a.closest(".noteform, .agentform, .bar") && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) { pending = true; return; }
   render();
 }
 document.addEventListener("focusout", () => setTimeout(() => { if (pending) { pending = false; safeRender(); } }, 300));
@@ -201,7 +226,7 @@ function render() {
   const b = S.board, lead = isLead();
   if (!lead && ["team", "agents"].includes(S.tab)) S.tab = "board";
   const inLab = S.tab === "board" || S.tab === "team";
-  const tabs = [["board", "Lab Desk"]].concat(lead ? [["agents", "Agents"]] : []);
+  const tabs = (S.pd ? [["home", "Home"]] : []).concat([["board", "Lab Desk"]], S.pd ? [["live", "Sanchu Connect"], ["dump", "Dump"]] : []).concat(lead ? [["agents", "Agents"]] : []);
   $("#app").innerHTML = `
     <div class="top">
       <h1><img class="logo" src="/logo.png" alt="Sanchu Animal Hospital">PawDesk</h1>
@@ -215,10 +240,10 @@ function render() {
       </div>
     </div>
     <main>${inLab && lead ? `<div class="seg subnav"><button data-tab="board" class="${S.tab === "board" ? "on" : ""}">Follow-up list</button><button data-tab="team" class="${S.tab === "team" ? "on" : ""}">Team</button></div>` : ""}
-      ${S.tab === "team" ? team() : S.tab === "agents" ? agentsPage() : board()}</main>`;
-  $$("[data-tab]").forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.msg = null; if (S.tab === "agents" && !S.agents) loadAgents(); render(); });
+      ${S.tab === "home" ? homePage() : isList() ? listPage() : S.tab === "team" ? team() : S.tab === "agents" ? agentsPage() : board()}</main>`;
+  $$("[data-tab]").forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.msg = null; if (isList()) openList(S.tab, ""); if (S.tab === "agents" && !S.agents) loadAgents(); render(); });
   $("#out").onclick = logout;
-  if (S.tab === "board") wireBoard(); else if (S.tab === "agents") wireAgents(); else if (S.tab === "team") wireTeam();
+  if (S.tab === "home") wireHome(); else if (isList()) wireList(); else if (S.tab === "board") wireBoard(); else if (S.tab === "agents") wireAgents(); else if (S.tab === "team") wireTeam();
 }
 
 /* ---------------------------------------------------------------- board */
@@ -425,6 +450,188 @@ function download(b) {
   a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
   a.download = `Lab_Followup_${b.today}.csv`; a.click();
 }
+
+/* ---------------------------------------------------------------- Home (sql/72) */
+const TYPES = [["noshow", "Appointment no-show"], ["vaccine", "Vaccine due"], ["birthday", "Birthday"], ["high", "High spender"], ["otherpet", "Other pets"], ["churned", "Churned"]];
+const TYPE_NAME = Object.fromEntries(TYPES);
+const BUCKETS = [["60-90", "60–90 days"], ["90-180", "90–180 days"], ["180-365", "180–365 days"], ["365+", "More than a year"]];
+const rs = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+const num = n => Number(n || 0).toLocaleString("en-IN");
+const isList = () => S.tab === "live" || S.tab === "dump";
+async function loadHome() { try { S.home = await rpc("pd_home"); S.homeErr = ""; } catch (e) { if (e.message === "signed out") return; S.homeErr = e.message; } if (S.tab === "home") safeRender(); }
+function homePage() {
+  const h = S.home;
+  if (!h) return `<div class="empty">${S.homeErr ? "Could not load the summary: " + esc(S.homeErr) : "Loading…"}</div>`;
+  const keys = ["bills", "revenue", "last_week", "new", "repeat", "appts", "came", "noshow", "cancelled", "called", "back"];
+  const t = h.units.reduce((a, u) => { keys.forEach(k => a[k] = (a[k] || 0) + Number(u[k] || 0)); return a; }, {});
+  const late = h.day && daysSince(h.day, h.today) > 1;
+  const diff = (a, b) => { if (!b) return ""; const p = Math.round(100 * (a - b) / b); return `<span class="${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}%</span>`; };
+  const line = (u, name, cls) => `<tr class="${cls}"><td>${esc(name)}</td><td class="num">${num(u.bills)}</td><td class="num">${rs(u.revenue)}</td><td class="num">${diff(u.revenue, u.last_week)}</td>
+    <td class="num">${num(u.new)}</td><td class="num">${num(u.repeat)}</td><td class="num">${num(u.appts)}</td><td class="num">${num(u.came)}</td><td class="num">${num(u.noshow)}</td>
+    <td class="num">${num(u.cancelled)}</td><td class="num">${num(u.called)}</td><td class="num">${num(u.back)}</td></tr>`;
+  const day = h.day ? new Date(h.day + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) : "";
+  return `
+    <h2>${late ? "Last day with data" : "Yesterday"}: ${esc(day)}</h2>
+    ${late ? `<div class="warn">VetBuddy data for yesterday has not come in yet, so this shows ${esc(fmtDate(h.day))}.</div>` : ""}
+    <div class="kpis">
+      <div><b>${rs(t.revenue)}</b>revenue ${t.last_week ? diff(t.revenue, t.last_week) + " vs same day last week" : ""}</div>
+      <div><b>${num(t.bills)}</b>bills</div>
+      <div><b>${num((t.new || 0) + (t.repeat || 0))}</b>clients · ${num(t.new)} new, ${num(t.repeat)} repeat</div>
+      <div><b>${num(t.came)} of ${num(t.appts)}</b>appointments came</div>
+      <div><b>${num(t.noshow)}</b>no-shows · ${num(t.cancelled)} cancelled</div>
+      <div><b>${num(t.called)}</b>follow-up clients called${isLead() ? ` · ${num(h.calls.n)} Runo calls in all, ${num(h.calls.answered)} answered` : ""}</div>
+      <div><b>${num(t.back)}</b>came back after follow-up</div>
+    </div>
+    <h2>To call now</h2>
+    <div class="lists">
+      <button data-go="board"><b>${num(h.todo.lab)}</b>Lab Desk<small>abnormal reports</small></button>
+      ${TYPES.map(([k, v]) => `<button data-go="live" data-type="${k}"><b>${num(h.todo.types[k])}</b>${v}</button>`).join("")}
+      <button data-go="dump"><b>${num(h.todo.dump)}</b>Dump<small>from earlier weeks</small></button>
+    </div>
+    ${h.units.length ? `<h2>By unit</h2><div class="tw"><table>
+      <thead><tr><th>Unit</th><th class="num">Bills</th><th class="num">Revenue</th><th class="num">Vs last week</th><th class="num">New</th><th class="num">Repeat</th><th class="num">Appts</th><th class="num">Came</th>
+        <th class="num">No-show</th><th class="num">Cancelled</th><th class="num">Called</th><th class="num">Came back</th></tr></thead>
+      <tbody>${h.units.map(u => line(u, title(u.unit), "")).join("")}${h.units.length > 1 ? line(t, "Total", "tot") : ""}</tbody></table></div>` : `<div class="empty">No bills or appointments for this day.</div>`}
+    <div class="help">Revenue is VetBuddy net sales after returns, before GST. Gofrugal pharmacy sales are not included. "Called" counts clients on Lab Desk, Sanchu Connect or Dump who got a Runo call that day; "Came back" counts those who were billed.</div>`;
+}
+function wireHome() {
+  $$("[data-go]").forEach(el => el.onclick = () => { S.tab = el.dataset.go; if (isList()) openList(S.tab, el.dataset.type || ""); render(); });
+}
+
+/* ---------------------------------------------------------------- Sanchu Connect + Dump (sql/72) */
+let listNo = 0, qTimer;
+function openList(state, type) { S.L = { state, type, unit: S.L.unit, bucket: "", show: "all", q: "", limit: 200 }; S.list = null; loadList(); }
+async function loadList(quiet) {
+  const my = ++listNo, f = S.L;
+  try {
+    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, p_show: f.show, p_q: f.q || null, p_limit: f.limit });
+    if (my !== listNo) return;
+    S.list = r; S.listErr = "";
+  } catch (e) { if (my !== listNo || e.message === "signed out") return; S.listErr = e.message; }
+  if (isList()) { if (quiet) safeRender(); else keepSearch(render); }
+}
+function keepSearch(fn) {          // redraw without losing the cursor in the search box
+  const a = document.activeElement, on = a && a.id === "lq", p = on ? a.selectionStart : 0;
+  fn(); const n = $("#lq"); if (on && n) { n.focus(); n.setSelectionRange(p, p); }
+}
+function listPage() {
+  const f = S.L, d = S.list, dump = f.state === "dump";
+  if (!d) return `<div class="empty">${S.listErr ? "Could not load the list: " + esc(S.listErr) : "Loading…"}</div>`;
+  const card = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}"><b>${num(x && x.n)}</b>${name}<small class="gr">${num(x && x.called)} called</small></button>`;
+  const seg = (k, v) => `<button data-lshow="${k}" class="${f.show === k ? "on" : ""}">${v}</button>`;
+  return `
+    <h2>${dump ? "Dump" : "Sanchu Connect"}</h2>
+    ${S.listErr ? `<div class="warn">Could not refresh: ${esc(S.listErr)}. This is the last list.</div>` : ""}
+    ${d.runo && d.runo.error ? `<div class="warn">${esc(d.runo.error)}. Today's calls may be missing.</div>` : ""}
+    <div class="lists">${card("", "All clients", d.all)}${TYPES.map(([k, v]) => card(k, v, d.types[k])).join("")}</div>
+    <div class="bar">
+      <div class="seg">${seg("all", `All (${num(d.match)})`)}${seg("red", `Not called (${num(d.match - d.match_called)})`)}${seg("green", `Called (${num(d.match_called)})`)}${seg("cb", `Call back due (${num(d.cb_due)})`)}</div>
+      ${f.type === "churned" ? `<label>Last visit <select id="lbucket"><option value="">All</option>${BUCKETS.map(([k, v]) => `<option value="${k}" ${f.bucket === k ? "selected" : ""}>${v} (${num(d.buckets[k])})</option>`).join("")}</select></label>` : ""}
+      ${d.units.length > 1 || f.unit ? `<label>Unit <select id="lunit"><option value="">All units</option>${d.units.map(u => `<option value="${esc(u.unit)}" ${f.unit === u.unit ? "selected" : ""}>${esc(title(u.unit))} (${num(u.n)})</option>`).join("")}</select></label>` : ""}
+      <input type="search" id="lq" placeholder="Search pet, parent, phone" value="${esc(f.q)}">
+      <button class="ghost" id="lrefresh">↻ Runo</button>
+      <span class="count">Runo checked ${esc(d.runo ? d.runo.checked : "—")}</span>
+    </div>
+    ${d.rows.length ? `<div class="tw"><table>
+      <thead><tr><th>Phone</th><th>Pet / parent</th><th class="hide-m">Unit</th><th>Reason to call</th><th>Runo calls</th><th>Last note</th></tr></thead>
+      <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
+      ${d.shown > d.rows.length ? `<div class="bar" style="margin-top:10px"><button class="ghost" id="lmore">Show more</button><span class="mute">${num(d.rows.length)} of ${num(d.shown)}</span></div>` : ""}`
+    : `<div class="empty">${d.match || f.q || f.type || f.unit ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who have not come move here every Monday." : "Nobody to call."}</div>`}
+    <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call. A client leaves the morning after their next bill.
+      ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
+             : "Every Monday, clients who have not come move to the Dump. Birthdays and vaccines still ahead stay here until their date has passed."}</div>`;
+}
+function listRow(r, today) {
+  const f = S.L, n = r.note, why = f.type ? r.reasons.slice().sort((a, b) => (b.type === f.type) - (a.type === f.type)) : r.reasons;
+  const calls = r.today.map(c => `<span class="pill ${c.ok ? "g" : ""}">today ${esc(c.t)} ${esc(c.by)} · ${c.ok ? "answered" : "not answered"}</span>`).join("")
+    + (r.calls_n ? `<div class="mute">${r.calls_n} earlier · ${r.answered_n} answered, last ${esc(fmtDate(r.last_call_at))}${r.last_call_by ? " " + esc(r.last_call_by) : ""}</div>` : "");
+  return `<tr class="click ${r.called ? "green" : "red"}" data-phone="${esc(r.phone)}">
+    <td class="phone"><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></td>
+    <td><button class="link" style="padding:0">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div></td>
+    <td class="hide-m">${esc(title(r.unit))}</td>
+    <td class="why">${why.map(x => `<div><span class="pill b">${esc(TYPE_NAME[x.type])}</span> ${esc(x.reason)}${x.type === "birthday" || x.type === "vaccine" ? ` <span class="mute">${esc(title(x.pet))}</span>` : ""}</div>`).join("")}
+      ${r.next_appt ? `<div><span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span></div>` : ""}</td>
+    <td>${calls || `<span class="mute">not called yet</span>`}</td>
+    <td>${n ? `<span class="pill">${esc(n.outcome)}</span>${n.callback_date ? `<span class="pill ${n.callback_date <= today ? "r" : "b"}">${n.outcome === "Will visit" ? "visit" : "call back"} ${esc(fmtDate(n.callback_date))}</span>` : ""}<div class="mute">${esc(n.by || "")} · ${esc(fmtWhen(n.at, today))}${n.note ? " — " + esc(n.note) : ""}</div>` : `<span class="mute">no notes</span>`}</td></tr>`;
+}
+function wireList() {
+  if (!S.list) return;
+  const set = o => { Object.assign(S.L, { limit: 200 }, o); loadList(); };
+  $$(".lists [data-type]").forEach(el => el.onclick = () => set({ type: el.dataset.type, bucket: "" }));
+  $$("[data-lshow]").forEach(el => el.onclick = () => set({ show: el.dataset.lshow }));
+  if ($("#lunit")) $("#lunit").onchange = e => set({ unit: e.target.value });
+  if ($("#lbucket")) $("#lbucket").onchange = e => set({ bucket: e.target.value });
+  if ($("#lmore")) $("#lmore").onclick = () => set({ limit: Math.min(S.L.limit + 200, 500) });
+  $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
+  $("#lrefresh").onclick = () => loadList();
+  $$("tr[data-phone]").forEach(el => el.onclick = e => { if (!e.target.closest("a")) openContact(el.dataset.phone); });
+}
+
+/* one client: everything we know (drawn outside #app, so list refreshes do not touch it) */
+function closeContact() { S.contact = null; const el = $("#drawer"); if (el) el.innerHTML = ""; }
+async function openContact(phone) {
+  S.contact = { phone, d: null, err: "", nf: { outcome: "", date: "", text: "" }, msg: null }; drawContact();
+  await loadContact(phone);
+}
+async function loadContact(phone) {
+  let d = null, err = "";
+  try { d = await rpc("pd_contact", { p_phone: phone }); } catch (e) { err = e.message; }
+  if (S.contact && S.contact.phone === phone) { S.contact.d = d || S.contact.d; S.contact.err = err; drawContact(); }
+}
+const fullDate = d => d ? new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+function age(dob, today) { const m = Math.floor(daysSince(dob, today) / 30.44); return m >= 24 ? Math.floor(m / 12) + " yrs" : m >= 1 ? m + " months" : ""; }
+function drawContact() {
+  const c = S.contact, d = c.d, f = c.nf, today = S.board.today, el = $("#drawer"), old = $(".drawer"), top = old ? old.scrollTop : 0;
+  const row = S.list && S.list.rows.find(r => r.phone === c.phone);
+  const table = (head, rows, none) => rows.length ? `<div class="tw"><table><thead><tr>${head.map(h => `<th class="${h === "Amount" ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<span class="mute">${none}</span>`;
+  el.innerHTML = `<div class="shade"></div><div class="drawer" role="dialog" aria-label="Client details">
+    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc(d.units.map(title).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}</div>
+      <button class="ghost" id="cclose">Close</button></div>
+    <div class="phone"><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
+    ${c.err ? `<div class="err">Could not load the details: ${esc(c.err)}</div>` : ""}
+    ${!d ? (c.err ? "" : `<div class="empty">Loading…</div>`) : `
+    ${d.reasons.length ? `<div class="reasons">${d.reasons.map(r => `<div><b>${esc(TYPE_NAME[r.type])}</b>${r.pet ? " · " + esc(title(r.pet)) : ""}: ${esc(r.reason)}</div>`).join("")}</div>` : ""}
+    <h3>Note after the call</h3>
+    <div class="noteform">
+      <div class="outcomes">${OUTCOMES.map(o => `<button type="button" data-cout="${esc(o)}" class="${f.outcome === o ? "on" : ""}">${esc(o)}</button>`).join("")}</div>
+      <div class="row">${NEEDS_DATE.includes(f.outcome) ? `<label class="mute">${f.outcome === "Will visit" ? "Visit on" : "Call back on"} <input type="date" id="cdate" value="${esc(f.date)}" min="${esc(today)}"></label>` : ""}
+        <textarea id="ctext" placeholder="Note (optional)" maxlength="1000">${esc(f.text)}</textarea></div>
+      <div><button class="primary" id="csave" ${f.outcome && !c.saving ? "" : "disabled"}>Save note</button></div>
+      ${c.msg ? `<div class="${c.msg.err ? "err" : "ok"}">${esc(c.msg.err || c.msg.ok)}</div>` : ""}
+      <div class="history">${d.notes.map(x => `<div><b>${esc(x.outcome)}</b>${x.callback_date ? " · " + esc(fmtDate(x.callback_date)) : ""} — ${esc(x.by || "")}, ${esc(fmtWhen(x.at, today))}${x.note ? ": " + esc(x.note) : ""}</div>`).join("")}</div>
+    </div>
+    <h3>Pets (${d.pets.length})</h3>
+    ${d.pets.length ? `<div class="pets">${d.pets.map(p => `<div class="${p.deceased ? "dead" : ""}"><b>${esc(title(p.name))}</b>${p.deceased ? ` <span class="pill">Deceased</span>` : ""}
+      <div class="mute">${esc([p.species, p.breed, p.sex].filter(Boolean).map(title).join(" · "))}</div>
+      <div>${[p.dob ? `Born ${fullDate(p.dob)}${p.deceased ? "" : ` (${age(p.dob, today)})`}` : "", p.weight ? Number(p.weight) + " kg" : ""].filter(Boolean).map(esc).join(" · ")}</div>
+      <div>Last visit ${esc(fullDate(p.last))} · ${num(p.visits)} visit day${p.visits === 1 ? "" : "s"} · ${rs(p.spend)}</div></div>`).join("")}</div>` : `<span class="mute">No pets in VetBuddy bills.</span>`}
+    <h3>Vaccines</h3>
+    ${table(["Date", "Pet", "Vaccine", "Unit"], d.vaccines.map(v => `<tr><td>${esc(fullDate(v.d))}</td><td>${esc(title(v.pet))}</td><td>${esc(v.item)}</td><td>${esc(title(v.unit))}</td></tr>`), "No vaccine records at Sanchu.")}
+    <h3>VetBuddy bills</h3>
+    ${table(["Date", "Pet", "Billed", "Unit / doctor", "Amount"], d.bills.map((b, i) => `<tr><td>${esc(fullDate(b.d))}${i === 0 ? ` <span class="pill b">last bill</span>` : ""}<div class="mute">${esc(b.invoice || "")}</div></td><td>${esc(title(b.pets))}</td>
+      <td>${b.items.map(x => esc(x.item)).join(", ")}</td><td>${esc(title(b.unit))}<div class="mute">${esc(b.doctor || "")}</div></td><td class="num">${rs(b.amount)}</td></tr>`), "No bills since 20 Dec 2025.")}
+    ${d.before ? `<p class="mute">Before 20 Dec 2025: ${num(d.before.visits)} visit days from ${esc(fullDate(d.before.from))} to ${esc(fullDate(d.before.to))}, ${rs(d.before.spend)}${d.before.services ? ", last for " + esc(d.before.services) : ""}.</p>` : ""}
+    <h3>Appointments</h3>
+    ${table(["Date", "Pet", "Type", "Status", "Unit"], d.appointments.map(a => `<tr><td>${esc(fullDate(a.d))}</td><td>${esc(title(a.pet))}</td><td>${esc(a.type || "")}</td><td>${esc(a.status || "")}</td><td>${esc(title(a.clinic))}</td></tr>`), "No appointments loaded.")}
+    <h3>Calls</h3>
+    ${table(["When", "Call", "Result", "By"], ((row && row.today) || []).map(k => `<tr><td>Today ${esc(k.t)}</td><td>Runo out</td><td>${k.ok ? "Answered" : "Not answered"}</td><td>${esc(k.by)}</td></tr>`).concat(d.calls.map(k => `<tr><td>${esc(fmtDate(k.call_at))} ${esc(String(k.call_at).slice(11, 16))}</td><td>${esc(k.source)} ${esc(k.direction || "")}</td><td>${k.answered ? "Answered" : "Not answered"}${k.disposition ? `<div class="mute">${esc(k.disposition)}</div>` : ""}</td><td>${esc(k.by || "")}</td></tr>`)), "No calls found.")}`}
+  </div>`;
+  $(".drawer").scrollTop = top;
+  $("#cclose").onclick = closeContact; $(".shade").onclick = closeContact;
+  $$("[data-cout]").forEach(b => b.onclick = () => { f.outcome = b.dataset.cout; c.msg = null; drawContact(); });
+  if ($("#cdate")) $("#cdate").onchange = e => f.date = e.target.value;
+  if ($("#ctext")) $("#ctext").oninput = e => f.text = e.target.value;
+  if ($("#csave")) $("#csave").onclick = async () => {
+    c.saving = true; drawContact();
+    try {
+      await rpc("pd_note_save", { p_phone: c.phone, p_outcome: f.outcome, p_callback: NEEDS_DATE.includes(f.outcome) && f.date ? f.date : null, p_note: f.text || null });
+      c.nf = { outcome: "", date: "", text: "" }; c.msg = { ok: "Note saved." };
+    } catch (e) { c.msg = { err: e.message }; }
+    c.saving = false; if (S.contact !== c) return;
+    drawContact(); if (c.msg.ok) { loadContact(c.phone); loadList(true); }
+  };
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.contact) closeContact(); });
 
 /* ---------------------------------------------------------------- team (leads) */
 function team() {

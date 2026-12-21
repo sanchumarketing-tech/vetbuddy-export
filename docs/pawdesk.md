@@ -1,0 +1,7 @@
+# PawDesk (21 Dec 2026)
+Front-desk site at https://sanchu-pawdesk.vercel.app. It is the old Lab Desk, renamed; Lab Desk is a tab inside it. Code: `pawdesk/`, published by `pawdesk-web.yml`.
+
+- **Database:** `sql/72_pawdesk.sql` (schema `paw`; rules are written at the top of the file). Undo: `sql/72_undo.sql`. Lab Desk stays in schema `lab`; logins are `lab.agents`.
+- **Morning refresh:** `lab_tracker_load.py` runs `lab.refresh()`, then `paw.refresh()`, after every VetBuddy export and at 8:17 and 9:47.
+- **Tabs:** Home, Sanchu Connect and Dump show only when `pd_home` exists in the database.
+- **Green rows:** earlier Runo calls come from `calldesk.calls`; today's come from the RUNO Call Log Live sheet (`pawdesk/api/_runo.py`).

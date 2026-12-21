@@ -3,14 +3,18 @@
 PawDesk has its own logins (lab.agents). The session token stays in the HttpOnly cookie and is passed
 to Supabase as the header x-lf-token. Only the functions below can be called; each checks the login itself.
 """
+import datetime as dt
+import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(__file__))
+from _runo import IST, load_today  # noqa: E402
 from _supabase import call_rpc, read_cookie, read_json, send, session_cookie  # noqa: E402
 
-ALLOWED = {"lf_board", "lf_me", "lf_note_save", "lf_notes", "lf_agents", "lf_agent_save"}
+ALLOWED = {"lf_board", "lf_me", "lf_note_save", "lf_notes", "lf_agents", "lf_agent_save",
+           "pd_home", "pd_list", "pd_contact", "pd_note_save"}      # PawDesk: Home, Sanchu Connect, Dump (sql/72)
 
 
 class handler(BaseHTTPRequestHandler):
@@ -22,12 +26,21 @@ class handler(BaseHTTPRequestHandler):
         fn, args = body.get("fn"), body.get("args") or {}
         if fn not in ALLOWED or not isinstance(args, dict):
             return send(self, 400, {"message": "unknown request"})
+        if fn == "pd_list":             # green = called: today's calls come from the live Runo sheet, never from the page
+            runo = load_today()
+            args = {**args, "p_called": list(runo["calls"])}
         status, raw = call_rpc(fn, args, token)
+        if fn == "pd_list" and status == 200:
+            res = json.loads(raw)
+            for row in res.get("rows") or []:
+                row["today"] = runo["calls"].get(row["phone"], [])
+            res["runo"] = {"checked": dt.datetime.fromtimestamp(runo["at"], IST).strftime("%H:%M"), "error": runo["err"]}
+            raw = json.dumps(res).encode()
         if fn == "lf_me" and status == 200 and raw.strip() in (b"null", b""):
             return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
         if status in (401, 403) or b"not allowed" in raw[:300]:
             # signed out - or a team-lead page asked by an agent: the page checks lf_me to tell which
-            if fn in ("lf_board", "lf_me"):
+            if fn in ("lf_board", "lf_me", "pd_home", "pd_list"):
                 return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
             return send(self, 403, {"message": "Only team leads can do this."})
         send(self, status, raw)

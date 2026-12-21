@@ -14,6 +14,7 @@
     }
   ],
   "functions": {
-    "api/runo.py": { "maxDuration": 30 }
+    "api/runo.py": { "maxDuration": 30 },
+    "api/rpc.py": { "maxDuration": 30 }
   }
 }

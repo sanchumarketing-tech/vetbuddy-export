@@ -167,6 +167,15 @@ def main():
             log.info("Loaded %d reports (%s to %s, latest report %s)", len(reps), first, today, last)
         cur.execute("select lab.refresh()")
         log.info("Board rebuilt: %s", cur.fetchone()[0])
+        # PawDesk: Sanchu Connect + Dump lists (sql/72). A problem there never stops the Lab Desk board.
+        cur.execute("savepoint paw")
+        try:
+            cur.execute("set local statement_timeout = '10min'")
+            cur.execute("select paw.refresh()")
+            log.info("Sanchu Connect lists: %s", cur.fetchone()[0])
+        except Exception as e:  # noqa: BLE001
+            cur.execute("rollback to savepoint paw")
+            log.warning("Sanchu Connect lists not refreshed (%s): %s", type(e).__name__, str(e).splitlines()[0])
         cur.execute("select max(sale_date) from vetbuddy.sales")
         vb_to = cur.fetchone()
         if vb_to and vb_to[0] < dt.datetime.now(IST).date() - dt.timedelta(days=1):
