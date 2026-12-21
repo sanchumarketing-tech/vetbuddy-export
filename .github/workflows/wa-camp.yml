@@ -49,7 +49,7 @@ jobs:
           GMAIL_USER: ${{ vars.GMAIL_USER || 'sanchumarketing@gmail.com' }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           OUTLOOK_SENDER: ${{ vars.OUTLOOK_SENDER || 'dataanalyst@sanchu.co.in' }}
-          WA_MAIL_TO: ${{ vars.WA_MAIL_TO || 'crmbackend@sanchu.co.in' }}
+          WA_MAIL_TO: ${{ vars.WA_MAIL_TO || 'crm@sanchu.co.in' }}
           WA_MAIL_CC: ${{ vars.WA_MAIL_CC || 'keerthana@sanchu.co.in,shenbagaraj@sanchu.co.in' }}
           OUTPUT_DIR: ${{ runner.temp }}/wa
           SLOT: ${{ inputs.slot || '' }}

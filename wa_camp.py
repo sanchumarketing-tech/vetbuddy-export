@@ -37,7 +37,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("wa_camp")
 IST = ZoneInfo("Asia/Kolkata")
 TARGET = int(os.environ.get("WA_TARGET", "10000"))
-MAIL_TO = [x.strip() for x in os.environ.get("WA_MAIL_TO", "crmbackend@sanchu.co.in").split(",") if x.strip()]
+MAIL_TO = [x.strip() for x in os.environ.get("WA_MAIL_TO", "crm@sanchu.co.in").split(",") if x.strip()]
 MAIL_CC = [x.strip() for x in os.environ.get("WA_MAIL_CC", "keerthana@sanchu.co.in,shenbagaraj@sanchu.co.in").split(",") if x.strip()]
 STORE_SITE = os.environ.get("SP_CALLLOG_SITE_URL") or "https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in"
 FOLDER = os.environ.get("WA_FOLDER", "Sanchu Reports/WhatsApp Camp")
