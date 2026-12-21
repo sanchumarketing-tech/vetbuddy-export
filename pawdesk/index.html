@@ -47,7 +47,7 @@
   /* buttons and fields */
   button.primary { background:var(--brand); color:#fff; border:0; border-radius:9px; padding:8px 18px; font-weight:600; cursor:pointer; }
   button.primary:hover { background:#175f9d; } button.primary:disabled { opacity:.45; cursor:default; }
-  button.ghost { color:var(--ink); background:#fff; border:1px solid #c3d2df; border-radius:9px; padding:6px 12px; cursor:pointer; font-weight:500; } button.ghost:hover { border-color:var(--brand); color:var(--brand); }
+  button.ghost:disabled { opacity:.45; pointer-events:none; } button.ghost { color:var(--ink); background:#fff; border:1px solid #c3d2df; border-radius:9px; padding:6px 12px; cursor:pointer; font-weight:500; } button.ghost:hover { border-color:var(--brand); color:var(--brand); }
   button.link { background:none; border:0; color:var(--brand); cursor:pointer; padding:2px 4px; font-weight:600; } button.link:hover { text-decoration:underline; }
   .seg { display:inline-flex; background:#dde8f2; border-radius:10px; padding:3px; flex-wrap:wrap; }
   .seg button { border:0; background:none; padding:5px 12px; border-radius:8px; cursor:pointer; font-weight:500; color:#38506a; }
@@ -191,13 +191,13 @@ const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "",
             pd: false, ov: false, home: null, R: { mode: "last", from: "", to: "" }, noteF: "", n1: "", n2: "",
-            L: { note: "", nfrom: "", nto: "", state: "live", type: "", unit: "", bucket: "", show: "all", q: "", limit: 200 }, list: null, listErr: "", contact: null };
+            L: { note: "", nfrom: "", nto: "", state: "live", type: "", unit: "", bucket: "", show: "all", q: "", page: 0 }, list: null, listErr: "", contact: null };
 
 function fmtDate(d) { if (!d) return ""; return new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); }
 function fmtTime(t) { if (!t) return ""; return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
 function fmtWhen(t, today) { if (!t) return ""; const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); return d === today ? fmtTime(t) : fmtDate(d) + " " + fmtTime(t); }
 function daysSince(d, today) { return Math.round((new Date(today + "T00:00:00") - new Date(String(d).slice(0, 10) + "T00:00:00")) / 864e5); }
-function title(s) { return String(s || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); }
+function title(s) { if (/UNMAPPED/.test(s)) return "Unit not recorded"; return String(s || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); }
 const isLead = () => S.me && S.me.role === "lead";
 
 async function rpc(fn, args) {
@@ -654,11 +654,11 @@ function wireHome() {
 
 /* ---------------------------------------------------------------- Sanchu Connect + Dump (sql/72) */
 let listNo = 0, qTimer;
-function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", show: "all", q: "", limit: 200, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
+function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
 async function loadList(quiet) {
   const my = ++listNo, f = S.L;
   try {
-    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, p_show: f.show, p_q: f.q || null, p_limit: f.limit,
+    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
       ...(f.note ? { p_note: f.note } : {}), ...(f.nfrom && f.note !== "none" ? { p_note_from: f.nfrom } : {}), ...(f.nto && f.note !== "none" ? { p_note_to: f.nto } : {}) });
     if (my !== listNo) return;
     S.list = r; S.listErr = "";
@@ -691,11 +691,12 @@ function listPage() {
     ${d.rows.length ? `<div class="tw"><table>
       <thead><tr><th>Phone</th><th>Pet / parent</th><th class="hide-m">Unit</th><th>Reason to call</th><th>Runo calls</th><th>Last note</th></tr></thead>
       <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
-      ${d.shown > d.rows.length ? `<div class="bar" style="margin-top:10px"><button class="ghost" id="lmore">Show more</button><span class="mute">${num(d.rows.length)} of ${num(d.shown)}</span></div>` : ""}`
+      ${d.shown > 200 ? `<div class="bar" style="margin-top:12px"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
+        <span>${num(f.page * 200 + 1)} to ${num(f.page * 200 + d.rows.length)} of ${num(d.shown)}</span><button class="ghost" data-page="${f.page + 1}" ${(f.page + 1) * 200 < d.shown ? "" : "disabled"}>Next</button></div>` : ""}`
     : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who have not come move here every Monday." : "Nobody to call."}</div>`}
     <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call. A client leaves the morning after their next bill.
       ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
-             : "Every Monday, clients who have not come move to the Dump. Birthdays and vaccines still ahead stay here until their date has passed."}</div>`;
+             : "Every Monday, clients who have not come move to the Dump. Birthdays and vaccines still ahead stay here until their date has passed, and churned clients stay until someone has called them."}</div>`;
 }
 // the backend team (Corefactor / Call Desk) called this number in the last 7 days: the day only
 function backendCalled(d, today) {
@@ -719,7 +720,7 @@ function listRow(r, today) {
 }
 function wireList() {
   if (!S.list) return;
-  const set = o => { Object.assign(S.L, { limit: 200 }, o); loadList(); };
+  const set = o => { Object.assign(S.L, { page: 0 }, o); loadList(); };
   $$(".lists [data-type]").forEach(el => el.onclick = () => set({ type: el.dataset.type, bucket: "" }));
   $$("[data-lshow]").forEach(el => el.onclick = () => set({ show: el.dataset.lshow }));
   if ($("#lunit")) $("#lunit").onchange = e => set({ unit: e.target.value });
@@ -729,7 +730,7 @@ function wireList() {
     if ($("#ln1")) { $("#ln1").onchange = e => set({ nfrom: e.target.value }); $("#ln2").onchange = e => set({ nto: e.target.value }); }
     if ($("#lnx")) $("#lnx").onclick = () => set({ note: "", nfrom: "", nto: "" });
   }
-  if ($("#lmore")) $("#lmore").onclick = () => set({ limit: Math.min(S.L.limit + 200, 500) });
+  $$("[data-page]").forEach(el => el.onclick = async () => { S.L.page = +el.dataset.page; await loadList(); scrollTo(0, 0); });
   $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
   $("#lrefresh").onclick = () => loadList();
   $$("tr[data-phone]").forEach(el => el.onclick = e => { if (!e.target.closest("a")) openContact(el.dataset.phone); });
