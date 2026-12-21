@@ -1,0 +1,36 @@
+name: PawDesk old clinic names
+
+# Manual. Reads the last visited clinic of each phone from the VetBuddy master workbooks into paw.old_unit (sql/75), then refreshes PawDesk.
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "Counts only, write nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests openpyxl xlrd pandas "psycopg[binary]"
+      - name: Build
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_SITE_URL: ${{ vars.SP_SITE_URL }}
+          SP_MASTER_SITE_URL: ${{ vars.SP_MASTER_SITE_URL }}
+          SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
+          SP_MASTER_PATH: ${{ vars.SP_MASTER_PATH }}
+          OUTPUT_DIR: ${{ runner.temp }}/xx
+        run: python -m tools.pawdesk_old_units ${{ inputs.check && '--check' || '' }}
