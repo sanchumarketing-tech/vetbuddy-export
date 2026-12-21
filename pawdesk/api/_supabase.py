@@ -1,4 +1,4 @@
-"""Shared helpers for the Lab Follow-up Python functions on Vercel (not a URL itself: name starts with _)."""
+"""Shared helpers for the PawDesk Python functions on Vercel (not a URL itself: name starts with _)."""
 import json
 import os
 import urllib.error
@@ -9,7 +9,7 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://ykmgbuooksizjqsyfhut.supa
 SUPABASE_ANON = os.environ.get("SUPABASE_ANON_KEY") or (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlrbWdidW9va3Npempxc3lmaHV0Iiwicm9sZSI6ImFub24i"
     "LCJpYXQiOjE3OTM3Nzk0MzcsImV4cCI6MjEwOTM1NTQzN30.-mfbJPEfIUIjgTboxviFqqMCHX7ex2Lh95ql-bTcDuQ")
-COOKIE = "lf_session"   # Lab Follow-up's own login (not the Call Desk cookie)
+COOKIE = "lf_session"   # PawDesk's own login (not the Call Desk cookie)
 MAX_AGE = 12 * 3600          # same as the session in the database
 
 

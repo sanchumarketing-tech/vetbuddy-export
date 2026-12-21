@@ -8,7 +8,7 @@ Every morning, after the VetBuddy (06:47) and Runo (07:13) jobs:
      pet on the same day into one report (same as the Excel follow-up report of 27 Nov 2026).
   3. Replaces those days in lab.reports (so a corrected row in the tracker is picked up), then runs
      lab.refresh(): pets whose VetBuddy bill (same client + pet id) came after the report leave the board.
-See sql/48_lab_followup.sql. The website (labdesk/) reads public.lf_board().
+See sql/48_lab_followup.sql. The website (pawdesk/, Lab Desk tab) reads public.lf_board().
 
 Environment:
   SUPABASE_DB_URL                                 (secret) same as the other jobs

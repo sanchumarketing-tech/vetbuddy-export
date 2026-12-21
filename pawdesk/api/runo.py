@@ -3,7 +3,7 @@
 Reads the "Live" tab of the RUNO Call Log Live Google Sheet (filled by Runo within a minute or two of
 each call) through Google's sheet query link - only today's outgoing calls, about 10 KB - so the
 database is not used for this. The answer is kept 60 seconds, so many open boards cost one read a minute.
-Signed-in users only (Lab Follow-up login).
+Signed-in users only (PawDesk login).
 """
 import csv
 import datetime as dt

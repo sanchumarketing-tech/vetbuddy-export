@@ -1,6 +1,6 @@
-"""POST /api/rpc  {"fn": "lf_board"}  ->  the Supabase function's answer (Lab Follow-up board).
+"""POST /api/rpc  {"fn": "lf_board"}  ->  the Supabase function's answer (PawDesk board).
 
-Lab Follow-up has its own logins (lab.agents). The session token stays in the HttpOnly cookie and is passed
+PawDesk has its own logins (lab.agents). The session token stays in the HttpOnly cookie and is passed
 to Supabase as the header x-lf-token. Only the functions below can be called; each checks the login itself.
 """
 import os

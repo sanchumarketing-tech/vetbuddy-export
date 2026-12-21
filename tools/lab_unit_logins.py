@@ -52,7 +52,7 @@ def main():
         ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="1F4E78")
-    ws.append([]); ws.append(["Sign in at https://sanchu-labdesk.vercel.app/ with the email (or the name) and the PIN. Each login sees only its unit."])
+    ws.append([]); ws.append(["Sign in at https://sanchu-pawdesk.vercel.app/ with the email (or the name) and the PIN. Each login sees only its unit."])
     f = out / f"LabDesk_Unit_Logins_{date.today():%Y-%m-%d}.xlsx"; wb.save(f)
     h = {"Authorization": f"Bearer {vx.graph_token()}"}
     master = os.environ.get("SP_CALLLOG_MASTER_PATH", "Sanchu Reports/Backend Call Log Report.xlsx").strip("/")
