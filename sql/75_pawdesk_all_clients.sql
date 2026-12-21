@@ -5,6 +5,7 @@
 --      Highest spend first. They stay until they are called or come in; once called they go to the Dump on Monday.
 --   2. Every client belongs to the unit of their LATEST bill. Bills before 20 Dec 2025 have no clinic in the database, so for clients
 --      with nothing newer the clinic comes from the VetBuddy master files (paw.old_unit, filled by GitHub job "PawDesk old clinic names").
+--      Closed units: Vadapalani -> Valasaravakkam, Nungambakkam -> Anna Nagar.
 --      Last visit at Palavakkam -> Adyar, shown as "Palavakkam". Last visit at Koramangala / Whitefield -> not listed.
 --      A Bangalore or Palavakkam client who later came to another unit belongs to that unit.
 --   3. Everything from 74: paw.daily + pd_overview (Home for any dates), notes filter in pd_list. The list is faster for 50,000 rows.
@@ -31,7 +32,7 @@ alter table paw.items add column if not exists place text;          -- old clini
 
 create or replace function paw.is_blr(p text) returns boolean language sql immutable as $$ select coalesce(p, '') ~* 'koramangala|whitefield|bangalore|bengaluru' $$;
 create or replace function paw.unit_of_clinic(p text) returns text language sql immutable as $$
-  select case when p ~* 'palavakkam' then 'ADYAR' when p ~* 'anna nagar 2' then 'CH VET ON WHEELS' when p ~* 'coimbatore 2' then 'CBE VET ON WHEELS' else upper(trim(p)) end $$;
+  select case when p ~* 'palavakkam' then 'ADYAR' when p ~* 'vadapalani' then 'VALASARAVAKKAM' when p ~* 'nungambakkam' then 'ANNA NAGAR' when p ~* 'anna nagar 2' then 'CH VET ON WHEELS' when p ~* 'coimbatore 2' then 'CBE VET ON WHEELS' else upper(trim(p)) end $$;
 
 create or replace function paw.daily_refresh(p_from date default null) returns int
 language plpgsql volatile security definer set search_path = paw, lab, calldesk, public as $$
@@ -221,7 +222,7 @@ begin
   analyze _pp;
   -- the clinic of the latest visit: the newest bill that names one, else the master files (bills before 20 Dec 2025)
   create temp table _lc on commit drop as
-  select phone, clinic, unit from (select distinct on (phone) phone, clinic, unit from _ps where clinic is not null order by phone, sale_date desc) x
+  select phone, clinic, case when unit ~ 'UNMAPPED' then paw.unit_of_clinic(clinic) else unit end from (select distinct on (phone) phone, clinic, unit from _ps where clinic is not null order by phone, sale_date desc) x
   union all
   select o.phone, o.clinic, paw.unit_of_clinic(o.clinic) from paw.old_unit o where not exists (select 1 from _ps s where s.phone = o.phone and s.clinic is not null)
   union all              -- until the master files are read: the Call Desk's copy (it knows no Palavakkam)
