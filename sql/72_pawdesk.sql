@@ -8,7 +8,7 @@
 --
 --   Lists (type)
 --     birthday    pet's birthday is this month, pet seen in the last year
---     high        average bill above Rs 10,000, or last bill above Rs 15,000, or both (bills since 20 Dec 2025);
+--     high        average bill above Rs 10,000, or last bill above Rs 15,000, or both (all bills);
 --                 last visit 7 days to a year ago; after a new bill not again for 30 days
 --     vaccine     next vaccine falls due this month and is not given yet (Call Desk's vaccine chart + VetBuddy reminders)
 --     noshow      appointment marked No Show yesterday (or the day before), no other appointment since, no bill since.
@@ -22,10 +22,12 @@
 --   A number is never in both: a new reason brings it back from the Dump.
 --   Called (green) = a Runo outgoing call since it was added (in the Dump: since it was moved there).
 --
+--   All history comes from vetbuddy.sales (bills since 30 Jul 2019).
 --   Nothing existing is changed. Run in pgAdmin on the Supabase database (F5). Safe to run again. Undo: sql/72_undo.sql
 -- =====================================================================
 begin;
 set local statement_timeout = '15min';
+set local client_min_messages = warning;
 
 create schema if not exists paw;
 revoke all on schema paw from public, anon, authenticated;
@@ -108,27 +110,22 @@ begin
   drop table if exists _ps, _pp, _pc, _pi, _pn, _blk;
   create temp table _ps on commit drop as
   select calldesk.norm_phone(client_phone) phone, paw.pet_no(client_id) pet_id, client_name, paw.pet_nm(patient_name) pet_name,
-         patient_dob_text dob_text, sale_date, invoice_no, upper(trim(sales_unit)) unit, amount, item_name, plan_category
+         nullif(patient_dob_text, '---') dob_text, sale_date, invoice_no, upper(trim(sales_unit)) unit, amount,
+         case when item_name ~* '^Vaccination & Physical Examination' then item_name end item_name
     from vetbuddy.sales where client_id is not null and sale_date < t;
   delete from _ps where phone is null or phone !~ '^[6-9]\d{9}$' or pet_id is null;
   create index on _ps (phone, sale_date);
   create index on _ps (pet_id, sale_date);
   analyze _ps;
 
-  -- one row per pet: bills since 20 Dec 2025 + the compact older history
+  -- one row per pet (latest name, owner and unit; birth date as last typed)
   create temp table _pp on commit drop as
-  select distinct on (pet_id) pet_id, phone, client_name, pet_name, unit, dob, first_visit, last_visit, spend
-    from (select pet_id, phone, client_name, pet_name, unit,
-                 max(paw.dob(dob_text)) over w dob, min(sale_date) over w first_visit, sale_date last_visit, sum(amount) over w spend, 0 src
-            from _ps window w as (partition by pet_id)
-          union all
-          select coalesce(paw.pet_no(client_id), pet_key), phone, client_name, paw.pet_nm(pet_name), upper(trim(unit)), paw.dob(dob_text),
-                 first_visit, last_visit, spend, 1
-            from vetbuddy.sales_old_pets where phone ~ '^[6-9]\d{9}$') x
-   order by pet_id, src, last_visit desc;
-  update _pp p set dob = coalesce(p.dob, paw.dob(o.dob_text)), first_visit = least(p.first_visit, o.first_visit), spend = coalesce(p.spend, 0) + coalesce(o.spend, 0)
-    from vetbuddy.sales_old_pets o
-   where coalesce(paw.pet_no(o.client_id), o.pet_key) = p.pet_id and p.last_visit > o.last_visit;
+  select l.pet_id, l.phone, l.client_name, l.pet_name, l.unit, d.dob, g.first_visit, l.sale_date last_visit, g.spend
+    from (select distinct on (pet_id) pet_id, phone, client_name, pet_name, unit, sale_date from _ps order by pet_id, sale_date desc) l
+    join (select pet_id, min(sale_date) first_visit, coalesce(sum(amount), 0) spend from _ps group by pet_id) g using (pet_id)
+    left join (select distinct on (pet_id) pet_id, paw.dob(dob_text) dob
+                 from (select pet_id, dob_text, max(sale_date) d from _ps where dob_text is not null group by pet_id, dob_text) x
+                order by pet_id, d desc) d using (pet_id);
   delete from _pp p where exists (select 1 from calldesk.deceased_pets d where d.pet_id = p.pet_id);
   create index on _pp (phone); create index on _pp (pet_id);
   analyze _pp;
@@ -229,15 +226,6 @@ begin
                where e.rab_item is not null and not (coalesce(e.core_item, '') ~* 'ARV' and e.core_date >= e.rab_date)) x) v
    where v.due between m1 and m2
    group by p.phone, p.pet_id, p.client_name, p.pet_name, p.unit, p.spend;
-  -- last vaccine before 20 Dec 2025 (compact history): the annual falls due a year later
-  insert into _pn
-  select p.phone, 'vaccine', p.pet_id, 'due ' || to_char(o.last_vaccination + 365, 'YYYY-MM-DD'), null, p.client_name, p.pet_name, p.unit,
-         'Annual vaccine due ' || to_char(o.last_vaccination + 365, 'DD Mon') || ' (last vaccine ' || to_char(o.last_vaccination, 'DD Mon YYYY') || ')',
-         o.last_vaccination + 365, p.spend
-    from _pp p join vetbuddy.sales_old_pets o on coalesce(paw.pet_no(o.client_id), o.pet_key) = p.pet_id
-   where o.last_vaccination + 365 between m1 and m2
-     and not exists (select 1 from _ps s where s.pet_id = p.pet_id and s.item_name ~* '^Vaccination & Physical Examination')
-     and not exists (select 1 from _pn n where n.type = 'vaccine' and n.pet_id = p.pet_id);
   -- reminders the clinic set in VetBuddy
   insert into _pn
   select distinct on (p.pet_id) p.phone, 'vaccine', p.pet_id, 'due ' || to_char(r.due, 'YYYY-MM-DD'), null, p.client_name, p.pet_name, p.unit,
@@ -396,38 +384,31 @@ declare a lab.agents := lab.me(); t date := (now() at time zone 'Asia/Kolkata'):
 begin
   if not coalesce(paw.may_see(a, p_phone), false) then raise exception 'not allowed' using errcode = '42501'; end if;
   return (with s as materialized (
-      select paw.pet_no(client_id) pet_id, paw.pet_nm(patient_name) pet, v.* from vetbuddy.sales v where calldesk.norm_phone(client_phone) = p_phone),
-    o as materialized (select coalesce(paw.pet_no(client_id), pet_key) pet_id, paw.pet_nm(pet_name) pet, p.* from vetbuddy.sales_old_pets p where phone = p_phone)
+      select paw.pet_no(client_id) pet_id, paw.pet_nm(patient_name) pet, v.* from vetbuddy.sales v where calldesk.norm_phone(client_phone) = p_phone)
     select jsonb_build_object(
       'phone', p_phone,
-      'client', coalesce((select client_name from s order by sale_date desc limit 1), (select client_name from o order by last_visit desc limit 1),
-                         (select client_name from paw.items where phone = p_phone order by id desc limit 1)),
+      'client', coalesce((select client_name from s order by sale_date desc limit 1), (select client_name from paw.items where phone = p_phone order by id desc limit 1)),
       'units', (select coalesce(jsonb_agg(distinct sales_unit), '[]') from s where sales_unit is not null),
-      'first', least((select min(sale_date) from s), (select min(first_visit) from o)),
-      'last', greatest((select max(sale_date) from s), (select max(last_visit) from o)),
-      'spend', round(coalesce((select sum(amount) from s), 0) + coalesce((select sum(spend) from o), 0)),
+      'first', (select min(sale_date) from s),
+      'last', (select max(sale_date) from s),
+      'spend', round(coalesce((select sum(amount) from s), 0)),
       'pets', (select coalesce(jsonb_agg(to_jsonb(z) order by z.last desc nulls last), '[]') from (
-          select k.pet_id, coalesce(n.pet, x.pet) as name, coalesce(n.species, x.species) species, coalesce(n.breed, x.breed) breed,
-                 nullif(n.patient_gender, '---') sex, coalesce((select max(paw.dob(patient_dob_text)) from s where s.pet_id = k.pet_id), paw.dob(x.dob_text)) dob,
+          select k.pet_id, n.pet as name, n.species, n.breed, nullif(n.patient_gender, '---') sex,
+                 (select paw.dob(patient_dob_text) from s where s.pet_id = k.pet_id and nullif(patient_dob_text, '---') is not null order by sale_date desc limit 1) dob,
                  (select patient_weight_kg from s where s.pet_id = k.pet_id and patient_weight_kg > 0 order by sale_date desc limit 1) weight,
-                 least((select min(sale_date) from s where s.pet_id = k.pet_id), x.first_visit) "first", greatest(n.sale_date, x.last_visit) "last",
-                 (select count(distinct sale_date) from s where s.pet_id = k.pet_id) + coalesce(x.visit_days, 0) visits,
-                 round(coalesce((select sum(amount) from s where s.pet_id = k.pet_id), 0) + coalesce(x.spend, 0)) spend,
-                 exists (select 1 from calldesk.deceased_pets d where d.pet_id = k.pet_id) deceased
-            from (select pet_id from s where pet_id is not null union select pet_id from o) k
-            left join lateral (select * from s where s.pet_id = k.pet_id order by sale_date desc limit 1) n on true
-            left join lateral (select * from o where o.pet_id = k.pet_id order by last_visit desc limit 1) x on true) z),
+                 k."first", k."last", k.visits, k.spend, exists (select 1 from calldesk.deceased_pets d where d.pet_id = k.pet_id) deceased
+            from (select pet_id, min(sale_date) "first", max(sale_date) "last", count(distinct sale_date) visits, round(coalesce(sum(amount), 0)) spend
+                    from s where pet_id is not null group by pet_id) k
+            join lateral (select * from s where s.pet_id = k.pet_id order by sale_date desc limit 1) n on true) z),
       'vaccines', (select coalesce(jsonb_agg(to_jsonb(z) order by z.d desc), '[]') from (
           select sale_date d, pet_id, pet, regexp_replace(item_name, '^Vaccination & Physical Examination\s*-\s*', '') item, sales_unit unit, doctor from s
-           where (plan_category ilike 'vaccination%' or item_name ~* 'vaccin|nobivac') and item_name !~* 'advice'
-          union all select last_vaccination, pet_id, pet, coalesce(last_vaccine, 'Vaccine') || ' (last one before 20 Dec 2025)', unit, null from o where last_vaccination is not null) z),
+           where (plan_category ilike 'vaccination%' or item_name ~* 'vaccin|nobivac') and item_name !~* 'advice') z),
       'bills', (select coalesce(jsonb_agg(to_jsonb(z) order by z.d desc, z.invoice), '[]') from (
           select max(sale_date) d, invoice_no invoice, min(sales_unit) unit, string_agg(distinct pet, ', ') pets, string_agg(distinct nullif(trim(doctor), ''), ', ') doctor,
                  jsonb_agg(jsonb_build_object('item', regexp_replace(item_name, '^Vaccination & Physical Examination\s*-\s*', 'Vaccination - '), 'amount', round(amount)) order by amount desc nulls last) items,
                  round(sum(amount)) amount
             from s group by invoice_no, sales_unit order by 1 desc limit 40) z),
-      'before', (select jsonb_build_object('visits', visit_days, 'spend', spend, 'from', first_date, 'to', last_date, 'services', last_services)
-                   from vetbuddy.sales_old_summary where phone = p_phone),
+      'bills_n', (select count(distinct (invoice_no, sales_unit)) from s),
       'appointments', (select coalesce(jsonb_agg(to_jsonb(z) order by z.d desc), '[]') from (
           select appt_date d, appt_time "time", status, appt_type "type", paw.pet_nm(pet) pet, clinic, cancel_reason from calldesk.appointments
            where calldesk.norm_phone(phone) = p_phone order by appt_date desc limit 10) z),
@@ -464,8 +445,7 @@ begin
       select upper(trim(sales_unit)) unit, invoice_no, calldesk.norm_phone(client_phone) phone, amount from vetbuddy.sales
        where sale_date = d and (us is null or upper(trim(sales_unit)) = any (us))),
     c as materialized (
-      select phone, min(unit) unit, not (exists (select 1 from vetbuddy.sales o where calldesk.norm_phone(o.client_phone) = x.phone and o.sale_date < d)
-                                      or exists (select 1 from vetbuddy.sales_old_summary o where o.phone = x.phone)) is_new
+      select phone, min(unit) unit, not (exists (select 1 from vetbuddy.sales o where calldesk.norm_phone(o.client_phone) = x.phone and o.sale_date < d)) is_new
         from s x where phone is not null group by phone),
     ap as materialized (select upper(trim(clinic)) unit, status from calldesk.appointments where appt_date = d and (us is null or upper(trim(clinic)) = any (us))),
     b as materialized (                       -- came back from a PawDesk list or the Lab Desk with a bill that day

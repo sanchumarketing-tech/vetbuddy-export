@@ -609,8 +609,8 @@ function drawContact() {
     ${table(["Date", "Pet", "Vaccine", "Unit"], d.vaccines.map(v => `<tr><td>${esc(fullDate(v.d))}</td><td>${esc(title(v.pet))}</td><td>${esc(v.item)}</td><td>${esc(title(v.unit))}</td></tr>`), "No vaccine records at Sanchu.")}
     <h3>VetBuddy bills</h3>
     ${table(["Date", "Pet", "Billed", "Unit / doctor", "Amount"], d.bills.map((b, i) => `<tr><td>${esc(fullDate(b.d))}${i === 0 ? ` <span class="pill b">last bill</span>` : ""}<div class="mute">${esc(b.invoice || "")}</div></td><td>${esc(title(b.pets))}</td>
-      <td>${b.items.map(x => esc(x.item)).join(", ")}</td><td>${esc(title(b.unit))}<div class="mute">${esc(b.doctor || "")}</div></td><td class="num">${rs(b.amount)}</td></tr>`), "No bills since 20 Dec 2025.")}
-    ${d.before ? `<p class="mute">Before 20 Dec 2025: ${num(d.before.visits)} visit days from ${esc(fullDate(d.before.from))} to ${esc(fullDate(d.before.to))}, ${rs(d.before.spend)}${d.before.services ? ", last for " + esc(d.before.services) : ""}.</p>` : ""}
+      <td>${b.items.map(x => esc(x.item)).join(", ")}</td><td>${esc(title(b.unit))}<div class="mute">${esc(b.doctor || "")}</div></td><td class="num">${rs(b.amount)}</td></tr>`), "No VetBuddy bills.")}
+    ${d.bills_n > d.bills.length ? `<p class="mute">Showing the latest ${num(d.bills.length)} of ${num(d.bills_n)} bills.</p>` : ""}
     <h3>Appointments</h3>
     ${table(["Date", "Pet", "Type", "Status", "Unit"], d.appointments.map(a => `<tr><td>${esc(fullDate(a.d))}</td><td>${esc(title(a.pet))}</td><td>${esc(a.type || "")}</td><td>${esc(a.status || "")}</td><td>${esc(title(a.clinic))}</td></tr>`), "No appointments loaded.")}
     <h3>Calls</h3>
