@@ -5,6 +5,7 @@ Bills before 20 Dec 2025 have no clinic in the database, so it is read from the 
   python -m tools.pawdesk_old_units --auto    only if sql/75 is in and the table is empty (every 30 minutes)
   python -m tools.pawdesk_old_units           fills paw.old_unit, then refreshes the PawDesk lists
 The log prints counts only (public repo)."""
+import os
 import re
 import sys
 import tools.phone_units as pu
@@ -45,7 +46,7 @@ def collect():
 def waiting():
     """True when sql/75 has been run and paw.old_unit is still empty."""
     import psycopg
-    with psycopg.connect(vs.DB_URL, connect_timeout=60) as con, con.cursor() as cur:
+    with psycopg.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=60) as con, con.cursor() as cur:
         cur.execute("select to_regclass('paw.old_unit') is not null")
         if not cur.fetchone()[0]:
             print("sql/75 has not been run yet."); return False
@@ -69,7 +70,7 @@ def main():
     if len(acc) < 40000:
         sys.exit("Fewer numbers than expected - nothing written.")
     import psycopg
-    with psycopg.connect(vs.DB_URL, connect_timeout=60, options="-c statement_timeout=600000") as con, con.cursor() as cur:
+    with psycopg.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=60, options="-c statement_timeout=600000") as con, con.cursor() as cur:
         cur.execute("delete from paw.old_unit")
         with cur.copy("copy paw.old_unit (phone, clinic, last_date) from stdin") as cp:
             for p, (d, u, _) in acc.items():

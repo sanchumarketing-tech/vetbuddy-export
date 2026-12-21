@@ -101,6 +101,9 @@
   .lists b { font:700 25px/1 var(--display); } .lists .hd { display:flex; justify-content:space-between; align-items:center; color:var(--brand); }
   .meter { height:6px; border-radius:3px; background:#d5e3ef; overflow:hidden; margin-top:auto; } .meter i { display:block; height:100%; background:#1f9d68; border-radius:3px; }
   .lists small { color:var(--mute); font-size:12.5px; }
+  .split { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .split button { display:flex; align-items:baseline; gap:8px; background:#fff; border:1px solid #c3d2df; border-radius:99px; padding:6px 16px; cursor:pointer; font-size:15px; } .split b { font:700 18px/1 var(--display); }
+  .split button:hover { border-color:var(--brand); } .split button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
   .tw { overflow-x:auto; border:1px solid var(--line); border-radius:12px; background:var(--card); }
   table { width:100%; border-collapse:separate; border-spacing:0; }
   th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -129,6 +132,8 @@
   .kpis { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-bottom:18px; }
   .kpis div { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:13.5px; color:var(--mute); } .kpis b { display:block; font:700 25px/1.1 var(--display); color:var(--ink); }
   .kpis .g b { color:var(--green); } .kpis .r b { color:var(--red); }
+
+  .came { font-size:13px; font-weight:600; color:#165a94; } .bigcame { font-weight:600; font-size:16px; margin-top:4px; }
 
   /* messages, notes, forms */
   .empty { padding:44px; text-align:center; color:var(--mute); background:var(--card); border:1px solid var(--line); border-radius:12px; }
@@ -191,13 +196,14 @@ const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "",
             pd: false, ov: false, home: null, R: { mode: "last", from: "", to: "" }, noteF: "", n1: "", n2: "",
-            L: { note: "", nfrom: "", nto: "", state: "live", type: "", unit: "", bucket: "", show: "all", q: "", page: 0 }, list: null, listErr: "", contact: null };
+            L: { note: "", nfrom: "", nto: "", state: "live", type: "", unit: "", bucket: "", kind: "", show: "all", q: "", page: 0 }, list: null, listErr: "", contact: null };
 
 function fmtDate(d) { if (!d) return ""; return new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); }
 function fmtTime(t) { if (!t) return ""; return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
 function fmtWhen(t, today) { if (!t) return ""; const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); return d === today ? fmtTime(t) : fmtDate(d) + " " + fmtTime(t); }
 function daysSince(d, today) { return Math.round((new Date(today + "T00:00:00") - new Date(String(d).slice(0, 10) + "T00:00:00")) / 864e5); }
 function title(s) { if (/UNMAPPED/.test(s)) return "Unit not recorded"; return String(s || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); }
+const came = n => n ? `<div class="came">Came ${n === 1 ? "once" : Number(n).toLocaleString("en-IN") + " times"}</div>` : "";
 const isLead = () => S.me && S.me.role === "lead";
 
 async function rpc(fn, args) {
@@ -466,7 +472,7 @@ function row(r, today, yday) {
     + `<div><button class="link" data-note="${esc(r.vb_key)}">${open ? "Close" : "Note"}</button>${r.notes_n > 1 ? `<span class="mute">${r.notes_n} notes</span>` : ""}</div>`;
   return `<tr class="${green ? "green" : "red"}">
     <td class="phone">${r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : `<span class="mute">no phone</span>`}</td>
-    <td><b>${esc(title(r.pet_name))}</b><div class="mute">${esc(title(r.client_name) || "")} · ${esc(r.vb_key)}</div></td>
+    <td><b>${esc(title(r.pet_name))}</b><div class="mute">${esc(title(r.client_name) || "")} · ${esc(r.vb_key)}</div>${came(r.visits)}</td>
     <td class="hide-m">${r.doctor ? esc(r.doctor) : '<span class="mute">—</span>'}</td>
     <td class="hide-m">${r.invoice_no ? esc(r.invoice_no) : '<span class="mute">—</span>'}</td>
     <td class="hide-m">${esc(title(r.unit))}</td>
@@ -544,9 +550,9 @@ function wireBoard() {
 }
 function download(b) {
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) })).filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r) && noteOk(r));
-  const head = ["Doctor", "Invoice", "Unit", "Phone", "Pet", "Client", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
+  const head = ["Doctor", "Invoice", "Unit", "Phone", "Pet", "Client", "Times came", "VetBuddy ID", "Result", "Report date", "Reports", "Abnormal tests", "Calls before today", "Answered before", "Last call", "Last call by",
                 "Called today", "Today's calls", "Last note", "Call back / visit date", "Note", "Note by", "Note time"];
-  const lines = [head].concat(rows.map(r => [r.doctor || "", r.invoice_no || "", title(r.unit), r.phone, r.pet_name, r.client_name, r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
+  const lines = [head].concat(rows.map(r => [r.doctor || "", r.invoice_no || "", title(r.unit), r.phone, r.pet_name, r.client_name, r.visits || "", r.vb_key, "Abnormal", r.last_report, r.n_reports, r.tests,
     r.calls_before, r.answered_before, r.last_call_at || "", r.last_call_by || "", r.today.length ? "Yes" : "No",
     r.today.map(c => `${c.t} ${c.by} ${c.ok ? "answered" : "not answered"}`).join("; "),
     r.note ? r.note.outcome : "", r.note ? r.note.callback_date || "" : "", r.note ? r.note.note || "" : "", r.note ? r.note.by || "" : "", r.note ? fmtWhen(r.note.at, b.today) : ""]));
@@ -558,6 +564,9 @@ function download(b) {
 
 /* ---------------------------------------------------------------- Home (sql/72) */
 const TYPES = [["noshow", "Appointment no-show"], ["vaccine", "Vaccine due"], ["birthday", "Birthday"], ["high", "High spender"], ["otherpet", "Other pets"], ["churned", "Churned"]];
+// how a list is split (sql/76)
+const KINDS = { noshow: [["clinical", "Clinical"], ["nonclinical", "Non-clinical"], ["camp", "Camps and offers"]], churned: [["high", "High spender"], ["vaccine", "Vaccine overdue"], ["multi", "Multiple pets"], ["groomonly", "Grooming or boarding only"], ["clinical", "Clinical"], ["nonclinical", "Non-clinical"]] };
+const kindName = (t, k) => ((KINDS[t] || []).find(x => x[0] === k) || [])[1] || "";
 const TYPE_NAME = Object.fromEntries(TYPES);
 const BUCKETS = [["60-90", "60–90 days"], ["90-180", "90–180 days"], ["180-365", "180–365 days"], ["365+", "More than a year"]];
 const rs = n => "₹" + Number(n || 0).toLocaleString("en-IN");
@@ -654,11 +663,11 @@ function wireHome() {
 
 /* ---------------------------------------------------------------- Sanchu Connect + Dump (sql/72) */
 let listNo = 0, qTimer;
-function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
+function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", kind: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
 async function loadList(quiet) {
   const my = ++listNo, f = S.L;
   try {
-    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
+    const r = await rpc("pd_list", { p_state: f.state, p_type: f.type || null, p_unit: f.unit || null, p_bucket: f.bucket || null, ...(f.kind ? { p_kind: f.kind } : {}), p_show: f.show, p_q: f.q || null, p_limit: 200, p_offset: f.page * 200,
       ...(f.note ? { p_note: f.note } : {}), ...(f.nfrom && f.note !== "none" ? { p_note_from: f.nfrom } : {}), ...(f.nto && f.note !== "none" ? { p_note_to: f.nto } : {}) });
     if (my !== listNo) return;
     S.list = r; S.listErr = "";
@@ -679,6 +688,7 @@ function listPage() {
     ${S.listErr ? `<div class="warn">Could not refresh: ${esc(S.listErr)}. This is the last list.</div>` : ""}
     ${d.runo && d.runo.error ? `<div class="warn">${esc(d.runo.error)}. Today's calls may be missing.</div>` : ""}
     <div class="lists">${card("", "All clients", d.all)}${TYPES.map(([k, v]) => card(k, v, d.types[k])).join("")}</div>
+    ${KINDS[f.type] && d.kinds && d.kinds[f.type] ? `<div class="split" role="group" aria-label="Split">${[["", "All", d.types[f.type] && d.types[f.type].n]].concat(KINDS[f.type].map(([k, v]) => [k, v, d.kinds[f.type][k] || 0])).map(([k, v, n]) => `<button data-kind="${k}" class="${f.kind === k ? "on" : ""}" aria-pressed="${f.kind === k}"><b>${num(n)}</b>${v}</button>`).join("")}</div>` : ""}
     <div class="bar">
       <div class="seg">${seg("all", `All (${num(d.match)})`)}${seg("red", `Not called (${num(d.match - d.match_called)})`)}${seg("green", `Called (${num(d.match_called)})`)}${seg("cb", `Call back due (${num(d.cb_due)})`)}</div>
       ${f.type === "churned" ? `<label>Last visit <select id="lbucket"><option value="">All</option>${BUCKETS.map(([k, v]) => `<option value="${k}" ${f.bucket === k ? "selected" : ""}>${v} (${num(d.buckets[k])})</option>`).join("")}</select></label>` : ""}
@@ -693,10 +703,10 @@ function listPage() {
       <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
       ${d.shown > 200 ? `<div class="bar" style="margin-top:12px"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
         <span>${num(f.page * 200 + 1)} to ${num(f.page * 200 + d.rows.length)} of ${num(d.shown)}</span><button class="ghost" data-page="${f.page + 1}" ${(f.page + 1) * 200 < d.shown ? "" : "disabled"}>Next</button></div>` : ""}`
-    : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who have not come move here every Monday." : "Nobody to call."}</div>`}
+    : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who were called but have not come move here every Monday." : "Nobody to call."}</div>`}
     <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call. A client leaves the morning after their next bill.
       ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
-             : "Every Monday, clients who have not come move to the Dump. Birthdays and vaccines still ahead stay here until their date has passed, and churned clients stay until someone has called them."}</div>`;
+             : "Each client is on the list that fits best: Churned holds only clients with no other reason to call. Every Monday, clients called last week who have not come move to the Dump. Those not called yet stay; the no-show, vaccine, birthday and other-pet lists start again each month."}</div>`;
 }
 // the backend team (Corefactor / Call Desk) called this number in the last 7 days: the day only
 function backendCalled(d, today) {
@@ -711,9 +721,9 @@ function listRow(r, today) {
     + (r.calls_n ? `<div class="mute">${r.calls_n} earlier · ${r.answered_n} answered, last ${esc(fmtDate(r.last_call_at))}${r.last_call_by ? " " + esc(r.last_call_by) : ""}</div>` : "");
   return `<tr class="click ${r.called ? "green" : "red"}" data-phone="${esc(r.phone)}">
     <td class="phone"><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></td>
-    <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div></td>
+    <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div>${came(r.visits)}</td>
     <td class="hide-m">${esc(title(r.unit))}${r.place ? `<div><span class="pill new">${esc(title(r.place))}</span></div>` : ""}</td>
-    <td class="why">${why.map(x => `<div>${icon(x.type)}<span><b>${esc(TYPE_NAME[x.type])}</b>${x.type === "birthday" || x.type === "vaccine" ? ` for ${esc(title(x.pet))}` : ""}<br>${esc(x.reason)}</span></div>`).join("")}
+    <td class="why">${why.map(x => `<div>${icon(x.type)}<span><b>${esc(TYPE_NAME[x.type])}</b>${x.kind ? ` <span class="pill b">${esc(kindName(x.type, x.kind))}</span>` : ""}${x.type === "birthday" || x.type === "vaccine" ? ` for ${esc(title(x.pet))}` : ""}<br>${esc(x.reason)}</span></div>`).join("")}
       ${r.next_appt ? `<div><span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span></div>` : ""}</td>
     <td>${backendCalled(r.backend, today)}${calls || `<span class="mute">not called yet</span>`}</td>
     <td>${n ? `<span class="pill">${esc(n.outcome)}</span>${n.callback_date ? `<span class="pill ${n.callback_date <= today ? "r" : "b"}">${n.outcome === "Will visit" ? "visit" : "call back"} ${esc(fmtDate(n.callback_date))}</span>` : ""}<div class="mute">${esc(n.by || "")} · ${esc(fmtWhen(n.at, today))}${n.note ? " — " + esc(n.note) : ""}</div>` : `<span class="mute">no notes</span>`}</td></tr>`;
@@ -721,7 +731,8 @@ function listRow(r, today) {
 function wireList() {
   if (!S.list) return;
   const set = o => { Object.assign(S.L, { page: 0 }, o); loadList(); };
-  $$(".lists [data-type]").forEach(el => el.onclick = () => set({ type: el.dataset.type, bucket: "" }));
+  $$(".lists [data-type]").forEach(el => el.onclick = () => set({ type: el.dataset.type, bucket: "", kind: "" }));
+  $$("[data-kind]").forEach(el => el.onclick = () => set({ kind: el.dataset.kind }));
   $$("[data-lshow]").forEach(el => el.onclick = () => set({ show: el.dataset.lshow }));
   if ($("#lunit")) $("#lunit").onchange = e => set({ unit: e.target.value });
   if ($("#lbucket")) $("#lbucket").onchange = e => set({ bucket: e.target.value });
@@ -754,7 +765,7 @@ function drawContact() {
   const row = S.list && S.list.rows.find(r => r.phone === c.phone);
   const table = (head, rows, none) => rows.length ? `<div class="tw"><table><thead><tr>${head.map(h => `<th class="${h === "Amount" ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<span class="mute">${none}</span>`;
   el.innerHTML = `<div class="shade"></div><div class="drawer ${old ? "" : "in"}" role="dialog" aria-label="Client details">
-    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc((row && row.unit ? [title(row.unit) + (row.place ? ` (${title(row.place)} client)` : "")] : d.units.filter(u => !/UNMAPPED/.test(u)).map(title)).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
+    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc((row && row.unit ? [title(row.unit) + (row.place ? ` (${title(row.place)} client)` : "")] : d.units.filter(u => !/UNMAPPED/.test(u)).map(title)).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}${d && d.visits ? `<div class="bigcame">${d.visits === 1 ? "Came to our clinics once" : `Came to our clinics ${num(d.visits)} times`}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
       <button class="ghost" id="cclose">Close</button></div>
     ${c.err ? `<div class="err">Could not load the details: ${esc(c.err)}</div>` : ""}
     ${!d ? (c.err ? "" : `<div class="empty">Loading…</div>`) : `

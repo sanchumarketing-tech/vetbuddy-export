@@ -23,6 +23,13 @@ def backend_days(phones, token):
     return json.loads(raw) if status == 200 else {}
 
 
+def visit_counts(phones, token):
+    """{phone: how many days the client came} - empty until sql/76 is in the database."""
+    phones = sorted({p for p in phones if p})
+    status, raw = call_rpc("pd_visits", {"p_phones": phones}, token) if phones else (0, b"")
+    return json.loads(raw) if status == 200 else {}
+
+
 def hide_deceased(res):
     """Nothing about a deceased pet leaves the server: not its card, bills, vaccines, appointments or name (21 Dec 2026)."""
     dead = [p for p in res.get("pets") or [] if p.get("deceased")]
@@ -78,6 +85,12 @@ class handler(BaseHTTPRequestHandler):
             if fn in ("lf_board", "lf_me", "pd_home", "pd_overview", "pd_list"):
                 return send(self, 401, {"message": "signed out"}, cookie=session_cookie("", max_age=0))
             return send(self, 403, {"message": "Only team leads can do this."})
+        if fn == "lf_board" and status == 200:
+            res = json.loads(raw)
+            n = visit_counts([row.get("phone") for row in res.get("rows") or []], token)
+            for row in res.get("rows") or []:
+                row["visits"] = n.get(row.get("phone"))
+            raw = json.dumps(res).encode()
         if fn == "pd_contact" and status == 200:      # backend (Corefactor) calls: the day only, no agent and no time
             res = json.loads(raw)
             res["backend"] = backend_days([res.get("phone")], token).get(res.get("phone"))
@@ -85,5 +98,6 @@ class handler(BaseHTTPRequestHandler):
                 if c.get("source") == "Corefactor":
                     c.update(call_at=str(c["call_at"])[:10], by="Backend Team")
             hide_deceased(res)
+            res["visits"] = visit_counts([res.get("phone")], token).get(res.get("phone"))
             raw = json.dumps(res).encode()
         send(self, status, raw)
