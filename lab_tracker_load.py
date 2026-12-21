@@ -173,6 +173,10 @@ def main():
             cur.execute("set local statement_timeout = '10min'")
             cur.execute("select paw.refresh()")
             log.info("Sanchu Connect lists: %s", cur.fetchone()[0])
+            cur.execute("select to_regprocedure('paw.daily_refresh(date)') is not null")
+            if cur.fetchone()[0]:          # Home: day totals of the last 45 days (sql/74)
+                cur.execute("select paw.daily_refresh()")
+                log.info("Home day totals: %s rows", cur.fetchone()[0])
         except Exception as e:  # noqa: BLE001
             cur.execute("rollback to savepoint paw")
             log.warning("Sanchu Connect lists not refreshed (%s): %s", type(e).__name__, str(e).splitlines()[0])
