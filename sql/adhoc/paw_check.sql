@@ -1,14 +1,8 @@
---print sales columns
-select string_agg(attname||':'||format_type(atttypid,atttypmod), ', ' order by attnum) cols from pg_attribute where attrelid='vetbuddy.sales'::regclass and attnum>0 and not attisdropped
+--print billed clinic by unit, all rows that have one
+select billed_clinic, sales_unit, min(sale_date) a, max(sale_date) b, count(*) n from vetbuddy.sales where nullif(trim(billed_clinic),'') is not null group by 1,2 order by 5 desc limit 40
 ;;
---print ref_unit columns
-select string_agg(attname, ', ' order by attnum) cols from pg_attribute where attrelid=to_regclass('vetbuddy.ref_unit') and attnum>0 and not attisdropped
+--print exclusion reasons
+select reason, added_by like 'Bangalore block%' blr, count(*) n from calldesk.exclusions group by 1,2 order by 3 desc limit 12
 ;;
---print unit values by year
-select sales_unit, min(sale_date) a, max(sale_date) b, count(*) n from vetbuddy.sales group by 1 order by 4 desc limit 25
-;;
---print unmapped invoice prefixes
-select regexp_replace(invoice_no,'[0-9]+','#','g') f, min(sale_date) a, max(sale_date) b, count(*) n from vetbuddy.sales where sales_unit ilike '%unmapped%' group by 1 order by 4 desc limit 25
-;;
---print phone_unit table
-select string_agg(attname, ', ' order by attnum) cols, (select count(*) from calldesk.phone_unit) n from pg_attribute where attrelid=to_regclass('calldesk.phone_unit') and attnum>0 and not attisdropped
+--print appointment clinics
+select clinic, count(*) n, max(appt_date) from calldesk.appointments group by 1 order by 2 desc limit 25
