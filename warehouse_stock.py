@@ -257,7 +257,7 @@ def verify(b, grid):
         for k in range(18):
             if r[2 * k] != "":
                 paste[k].setdefault(str(r[2 * k]).lower(), num(r[2 * k + 1]))
-    mm = b.get(MM, "A5:DZ1500"); mm = [r for r in mm if str(r[2]).strip()]
+    mm = b.get(MM, "A4:DZ1500"); head = mm[0]; mm = [r for r in mm[1:] if str(r[2]).strip()]
     first = mm[0]; units = ["Ady", "Anna", "Neela", "Vela", "Coim", "Madu", "Vala", "Vow-Coim", "Warehouse"]
     pr = [r for r in b.get("DATA_PROCESSING", "A3:P1500") if str(r[5]).strip() not in ("", "0")]
     tot = {}
@@ -267,9 +267,12 @@ def verify(b, grid):
                     for x in r[5:11] if str(x) not in ("", "0"))
             tot.setdefault((str(r[5]).strip().lower(), u), set()).add(int(q / (num(r[15]) or 1) + 0.5))
     need, stock, nt, ns = defaultdict(float), {}, 0, 0
+    cols = {}
+    for name in units:   # limits = the last "10 Days Max / Med / Min" before the unit name
+        c = first.index(name); m = max(i for i in range(c) if head[i] == "10 Days Max"); cols[name] = (m, m + 1, m + 2, c + 1, c + 2, c + 3)
     for r in mm:
         for u, name in enumerate(units):
-            c = first.index(name); mx, md, mn, t, st, q = (r[c + k] for k in (-3, -2, -1, 1, 2, 3))
+            mx, md, mn, t, st, q = (r[c] for c in cols[name])
             nt += t not in tot.get((str(r[2]).strip().lower(), u), {None}) or q != t - mx
             e = ("Inactive" if t == 0 else "Thresholds Not Defined") if mx == md == mn == 0 else "Out of Stock" if t == 0 else \
                 "Critical Low Stock" if t < mn else "At Minimum" if t == mn else "Replenishment Due" if t < md else "Monitor" if t == md else \
@@ -321,10 +324,12 @@ def main():
     if len(stock) < 1000:
         raise RuntimeError("3434 looks incomplete - not updating the sheet")
 
-    log.info("outlets in 3434: %s", sorted({r.get("OUTLET NAME", "").strip() for r in stock}))
     closing = defaultdict(lambda: defaultdict(float))
     for r in stock:
         closing[r.get("OUTLET NAME", "").strip()][r.get("Item Name", "").strip()] += num(r.get("Closing Qty"))
+    used_outlets = {o for _, o in UNITS} | {WAREHOUSE}
+    log.info("outlets not in the sheet (items in stock, transfers in the period): %s",
+             {o: (sum(v > 0 for v in d.values()), sum(r.get("Branch (Received To)") == o for r in to_rows)) for o, d in closing.items() if o not in used_outlets})
     cols, counts = [], []
     for label, outlet in UNITS:
         cl = sorted_pairs({k: v for k, v in closing.get(outlet, {}).items() if v > 0}) if outlet else []
