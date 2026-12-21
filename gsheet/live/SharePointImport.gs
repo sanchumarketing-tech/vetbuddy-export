@@ -217,7 +217,21 @@ function spiGfAlert_(today) {
   var p = PropertiesService.getScriptProperties();
   if (Number(Utilities.formatDate(new Date(), SPI.TZ, 'H')) < 9 || p.getProperty('SPI_GF_ALERT_DATE') === today || !waReady_()) return;
   p.setProperty('SPI_GF_ALERT_DATE', today);
-  waText_('Gofrugal data sync issue, sales report will be delayed.');
+  // 21-12-2026: name the outlets that are out of sync (from the GitHub sync check, Gofrugal_Sync_Status.json)
+  var units = [];
+  try {
+    var g = spiGraph_();
+    var r = UrlFetchApp.fetch('https://graph.microsoft.com/v1.0/drives/' + g.drive + '/root:/' + encodeURIComponent(SPI.GF_FOLDER) +
+                              '/Gofrugal_Sync_Status.json:/content', { headers: { Authorization: 'Bearer ' + g.token }, muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) {
+      var st = JSON.parse(r.getContentText());
+      units = (st.behind || []).map(function (o) {
+        var d = String(o.data_as_on || '');
+        return String(o.outlet).replace(/^Sanchu\s+/i, '') + (d ? ' (data as on ' + d.slice(8, 10) + '-' + d.slice(5, 7) + ' ' + d.slice(11, 16) + ')' : ' (no data)');
+      });
+    }
+  } catch (e) { units = []; }
+  waText_('Gofrugal data sync issue, sales report will be delayed.' + (units.length ? '\nOut of sync: ' + units.join(', ') : ''));
 }
 
 function waText_(text) {
