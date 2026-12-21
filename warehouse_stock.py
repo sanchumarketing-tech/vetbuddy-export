@@ -10,7 +10,10 @@ Every morning at 9:00 AM IST:
      "Madhavaram-Closing Stock" (Sanchu Warehouse). Only rows 6+ are rewritten; every other sheet keeps
      its formulas. In transit = Transfer Out lines of the last 10 days with no later
      Transfer In of the same item and amount at that unit.
-  4. A "done" marker is written; a Claude scheduled task (about 9:15 AM) pushes a notification to the phone.
+  4. Self-repair and check (21 Dec 2026): picking summary, Vow-Coim status and labels are put right if someone
+     changed them, DATA_CONSO_PICKING is filtered like Sasikumar's manual indent sheet, the live tab INDENT TODAY
+     is kept, and everything is read back. A mismatch fails the run (no done marker), so the catch-up runs again.
+  5. A "done" marker is written; a Claude scheduled task (about 9:15 AM) pushes a notification to the phone.
 Logs: counts only.
 """
 import base64, csv, datetime as dt, io, json, logging, os, sys, time
@@ -111,6 +114,192 @@ def sorted_pairs(d):
     return [[k, int(v) if float(v).is_integer() else round(v, 2)] for k, v in sorted(d.items(), key=lambda kv: kv[0].lower())]
 
 
+def gx(method, url, hw, what, **kw):
+    """Graph call with retries (busy workbook, throttling, network). Every call here can safely be repeated."""
+    kw.setdefault("timeout", 300); last = ""
+    for i in range(6):
+        try:
+            r = requests.request(method, url, headers=hw, **kw)
+            if r.status_code < 400:
+                return r.json() if r.content else {}
+            last = f"({r.status_code}): {r.text[:300]}"
+            if r.status_code not in (409, 423, 429, 500, 502, 503, 504):
+                break
+            wait = min(int(r.headers.get("Retry-After") or 0) or 5 * 2 ** i, 90)
+        except (requests.ConnectionError, requests.Timeout) as e:
+            last, wait = f": {type(e).__name__}", 5 * 2 ** i
+        time.sleep(wait)
+    raise RuntimeError(f"{what} failed {last}")
+
+
+def col(n):
+    """1 -> A, 27 -> AA"""
+    t = ""
+    while n:
+        n, k = divmod(n - 1, 26); t = chr(65 + k) + t
+    return t
+
+
+MM, CP, DS, IT = "DATA_MIN_MAX", "DATA_CONSO_PICKING", "DATA_SUMMARY & SNAP SHOT", "INDENT TODAY"
+LOW = ("Critical Low Stock", "Out of Stock", "At Minimum", "Replenishment Due")   # the manual indent filter, with QTY < 0
+CP_LAST = 6000
+
+
+class Book:
+    def __init__(self, base, hw):
+        self.base, self.hw = base, hw
+
+    def url(self, ws, addr):
+        return f"{self.base}/worksheets/{quote(ws)}/range(address='{addr}')"
+
+    def get(self, ws, addr, what="values"):
+        return gx("GET", self.url(ws, addr) + f"?$select={what}", self.hw, f"reading {ws} {addr}")[what]
+
+    def put(self, ws, addr, **body):
+        gx("PATCH", self.url(ws, addr), self.hw, f"writing {ws} {addr}", json=body)
+
+    def calc(self):
+        gx("POST", f"{self.base}/application/calculate", self.hw, "recalculation", json={"calculationType": "Full"})
+
+
+def is_low(status, qty):
+    return isinstance(qty, (int, float)) and qty < 0 and any(str(status).endswith(x) for x in LOW)
+
+
+def repair(b):
+    """Put the known weak formulas right. Columns are found by their headers, only wrong cells are written."""
+    mm = b.get(MM, "A1:DZ1500")
+    head, first = mm[3], mm[4]
+    c_item, c_cat = head.index("Item Name-1"), head.index("Cat")
+    last = max(i for i, r in enumerate(mm) if i >= 4 and str(r[c_item]).strip()) + 1
+    vow, wh = first.index("Vow-Coim"), first.index("Warehouse")
+    if head[vow + 1] != "TOTAL" or head[wh + 1] != "TOTAL" or head[vow + 2] != "Switch Condition":
+        raise RuntimeError("DATA_MIN_MAX layout changed - formulas not touched")
+    # 1. Vow-Coim status: same rule as every other unit (it pointed one column to the left)
+    mx, md, mn, t, st = (col(vow + 1 + k) for k in (-3, -2, -1, 1, 2))
+    want = [[f'=SWITCH(TRUE(),AND({mx}{r}=0,{md}{r}=0,{mn}{r}=0,{t}{r}=0),"\u26aa Inactive",AND({mx}{r}=0,{md}{r}=0,{mn}{r}=0,{t}{r}>0),'
+             f'"\u26aa Thresholds Not Defined",{t}{r}=0,"\U0001f534 Out of Stock",{t}{r}<{mn}{r},"\U0001f534 Critical Low Stock",{t}{r}={mn}{r},'
+             f'"\U0001f7e0 At Minimum",AND({t}{r}>{mn}{r},{t}{r}<{md}{r}),"\U0001f7e1 Replenishment Due",{t}{r}={md}{r},"\U0001f7e2 Monitor",'
+             f'AND({t}{r}>{md}{r},{t}{r}<{mx}{r}),"\U0001f7e2 Healthy",{t}{r}={mx}{r},"\U0001f535 Fully Stocked",{t}{r}>{mx}{r},"\U0001f7e3 Overstocked","Review")']
+            for r in range(5, last + 1)]
+    fix(b, MM, f"{st}5:{st}{last}", want, "Vow-Coim status")
+    # 2. picking summary K:O - every item of DATA_MIN_MAX once, need of all units, stock of the Warehouse
+    if [str(x).strip() for x in b.get(CP, "H13:O13")[0]] != ["QTY", "", "", "ITEM NAME", "CAT", "REQUIRED QTY", "WAREHOUSE QTY", "Fil"]:
+        raise RuntimeError("DATA_CONSO_PICKING layout changed - formulas not touched")
+    items = {}
+    for r in mm[4:last]:
+        if str(r[c_item]).strip():
+            items.setdefault(r[c_item], r[c_cat])
+    ci, cw = col(c_item + 1), col(wh + 2)
+    want = [[k, c, f'=-SUMIFS($H$14:$H${CP_LAST},$C$14:$C${CP_LAST},K{r},$F$14:$F${CP_LAST},"<>Warehouse",$H$14:$H${CP_LAST},"<0")',
+             f"=IFERROR(INDEX({MM}!${cw}$5:${cw}${last},MATCH(K{r},{MM}!${ci}$5:${ci}${last},0)),0)",
+             f"=IF(N{r}>=M{r},UNICHAR(10004),UNICHAR(10008))"] for r, (k, c) in enumerate(items.items(), 14)]
+    end = max(13 + len(want), 700)
+    want += [[""] * 5 for _ in range(end - 13 - len(want))]
+    fix(b, CP, f"K14:O{end}", want, "picking summary")
+    # 3. dashboard labels: this row / column counts Valasaravakkam
+    for a in ("B14", "I19"):
+        if b.get(DS, a)[0][0] == "Vow-Chennai":
+            b.put(DS, a, values=[["Vala"]]); log.info("repaired label %s", a)
+    # 4. live indent tab
+    names = [w["name"] for w in gx("GET", f"{b.base}/worksheets?$select=name", b.hw, "sheet list")["value"]]
+    if IT not in names:
+        gx("POST", f"{b.base}/worksheets/add", b.hw, "adding INDENT TODAY", json={"name": IT})
+        b.put(IT, "A1:A2", values=[["INDENT TODAY"], [""]])
+        b.put(IT, "A4:G4", values=[["COMP", "ITEM", "VED", "CATEGORY", "UNIT", "STATUS", "QTY"]])
+        b.put(IT, "J4:N4", values=[["ITEM", "CATEGORY", "REQUIRED QTY (ALL UNITS)", "WAREHOUSE QTY", "ENOUGH?"]])
+        for a in ("A1", "A4:G4", "J4:N4"):
+            gx("PATCH", b.url(IT, a) + "/format/font", b.hw, "format", json={"bold": True})
+        for a, w in (("A:A", 210), ("B:B", 260), ("C:E", 80), ("F:F", 150), ("G:G", 50), ("J:J", 260), ("K:N", 110)):
+            gx("PATCH", b.url(IT, a) + "/format", b.hw, "format", json={"columnWidth": w})
+    p = f"{CP}!"
+    low = "+".join(f"({p}G14:G{CP_LAST}={p}A{r})" for r in (2, 5, 6, 8))
+    fix(b, IT, "A5", [[f'=IFERROR(FILTER({p}B14:H{CP_LAST},({p}H14:H{CP_LAST}<0)*({low})),"No indent")']], "indent list")
+    fix(b, IT, "J5", [[f'=IFERROR(FILTER({p}K14:O{end},{p}M14:M{end}>0),"Nothing required")']], "indent summary")
+
+
+def fix(b, ws, addr, want, name):
+    now = b.get(ws, addr, "formulas")
+    bad = sum(str(x) != str(y) for r, w in zip(now, want) for x, y in zip(r, w))
+    if bad:
+        b.put(ws, addr, formulas=want); log.info("repaired %s: %d cells", name, bad)
+
+
+def refresh_filter(b):
+    """Hide / show rows on DATA_CONSO_PICKING like the manual filter. Old hidden rows never moved with the data."""
+    vals = b.get(CP, f"B14:H{CP_LAST}")
+    show = [is_low(r[5], r[6]) for r in vals]
+    b.put(CP, f"A14:A{CP_LAST}", rowHidden=True)
+    i = 0
+    while i < len(show):
+        if show[i]:
+            j = i
+            while j + 1 < len(show) and show[j + 1]:
+                j += 1
+            b.put(CP, f"A{14 + i}:A{14 + j}", rowHidden=False); i = j
+        i += 1
+    log.info("indent filter refreshed: %d lines", sum(show))
+    return vals
+
+
+def verify(b, grid):
+    """Read everything back and calculate it again here. Returns the list of problems."""
+    bad = []
+    back = []
+    for i in range(0, len(grid), 500):
+        a, z = FIRST_ROW + i, FIRST_ROW + min(i + 500, len(grid)) - 1
+        back += b.get("DATA_PASTE", f"A{a}:AJ{z}")
+    n = sum(str(x) != str(y) for r, w in zip(back, grid) for x, y in zip(r, w))
+    if n:
+        bad.append(f"DATA_PASTE: {n} cells differ from Gofrugal")
+    paste = [{} for _ in range(18)]
+    for r in back:
+        for k in range(18):
+            if r[2 * k] != "":
+                paste[k].setdefault(str(r[2 * k]).lower(), num(r[2 * k + 1]))
+    mm = b.get(MM, "A5:DZ1500"); mm = [r for r in mm if str(r[2]).strip()]
+    first = mm[0]; units = ["Ady", "Anna", "Neela", "Vela", "Coim", "Madu", "Vala", "Vow-Coim", "Warehouse"]
+    pr = [r for r in b.get("DATA_PROCESSING", "A3:P1500") if str(r[5]).strip() not in ("", "0")]
+    tot = {}
+    for r in pr:
+        for u in range(9):
+            q = sum(paste[2 * u].get(str(x).lower(), 0) + (paste[2 * u + 1].get(str(x).lower(), 0) if u < 8 else 0)
+                    for x in r[5:11] if str(x) not in ("", "0"))
+            tot.setdefault((str(r[5]).strip().lower(), u), set()).add(int(q / (num(r[15]) or 1) + 0.5))
+    need, stock, nt, ns = defaultdict(float), {}, 0, 0
+    for r in mm:
+        for u, name in enumerate(units):
+            c = first.index(name); mx, md, mn, t, st, q = (r[c + k] for k in (-3, -2, -1, 1, 2, 3))
+            nt += t not in tot.get((str(r[2]).strip().lower(), u), {None}) or q != t - mx
+            e = ("Inactive" if t == 0 else "Thresholds Not Defined") if mx == md == mn == 0 else "Out of Stock" if t == 0 else \
+                "Critical Low Stock" if t < mn else "At Minimum" if t == mn else "Replenishment Due" if t < md else "Monitor" if t == md else \
+                "Healthy" if t < mx else "Fully Stocked" if t == mx else "Overstocked"
+            ns += not str(st).endswith(e)
+            if name == "Warehouse":
+                stock.setdefault(r[2], t)
+            elif e != "Overstocked" and t < mx:
+                need[r[2]] += mx - t
+    if nt:
+        bad.append(f"stock totals / quantities: {nt} differ")
+    if ns:
+        bad.append(f"stock status: {ns} differ")
+    pick = [r for r in b.get(CP, "K14:O1000") if str(r[0]).strip()]
+    np_ = sum(r[2] != need.get(r[0], 0) or r[3] != stock.get(r[0]) or (r[4] == "\u2714") != (r[3] >= r[2]) for r in pick)
+    if np_ or len(pick) != len(stock):
+        bad.append(f"picking summary: {np_} rows differ, {len(pick)} of {len(stock)} items")
+    lines = [r for r in b.get(CP, f"B14:H{CP_LAST}") if is_low(r[5], r[6])]
+    tab = [r for r in b.get(IT, f"A5:G{CP_LAST}") if str(r[1]).strip()]
+    if tab != lines:
+        bad.append(f"INDENT TODAY: {len(tab)} lines, expected {len(lines)}")
+    tab2 = [r for r in b.get(IT, "J5:N1000") if str(r[1]).strip()]
+    if tab2 != [r for r in pick if r[2] > 0]:
+        bad.append("INDENT TODAY summary differs")
+    log.info("verified: %d items x 9 units, picking summary %d items, %d needed, %d fully covered by the warehouse, indent lines %d %s",
+             len(mm), len(pick), len(tab2), sum(r[3] >= r[2] for r in tab2), len(lines),
+             dict((u, sum(r[4] == u for r in lines)) for u in units))
+    return bad
+
+
 def main():
     wait_until(os.environ.get("WAIT_UNTIL", ""))
     now = dt.datetime.now(IST); today = now.date()
@@ -132,6 +321,7 @@ def main():
     if len(stock) < 1000:
         raise RuntimeError("3434 looks incomplete - not updating the sheet")
 
+    log.info("outlets in 3434: %s", sorted({r.get("OUTLET NAME", "").strip() for r in stock}))
     closing = defaultdict(lambda: defaultdict(float))
     for r in stock:
         closing[r.get("OUTLET NAME", "").strip()][r.get("Item Name", "").strip()] += num(r.get("Closing Qty"))
@@ -184,15 +374,19 @@ def main():
     hw = dict(h, **{"workbook-session-id": sess.json()["id"], "Content-Type": "application/json"})
     used = requests.get(f"{base}/worksheets/DATA_PASTE/usedRange(valuesOnly=true)?$select=rowCount", headers=hw, timeout=120).json()
     last = max(int(used.get("rowCount") or 0), n + FIRST_ROW) + 5
-    r = requests.post(f"{base}/worksheets/DATA_PASTE/range(address='A{FIRST_ROW}:AJ{last}')/clear", headers=hw, json={"applyTo": "Contents"}, timeout=300)
-    r.raise_for_status()
-    for i in range(0, n, 400):
+    b = Book(base, hw)
+    grid += [[""] * 36 for _ in range(last - FIRST_ROW + 1 - n)]   # blanks over old rows: the sheet is never empty in between
+    for i in range(0, len(grid), 400):
         part = grid[i:i + 400]
-        a, b = FIRST_ROW + i, FIRST_ROW + i + len(part) - 1
-        r = requests.patch(f"{base}/worksheets/DATA_PASTE/range(address='A{a}:AJ{b}')", headers=hw, json={"values": part}, timeout=300)
-        if r.status_code >= 400:
-            raise RuntimeError(f"writing DATA_PASTE rows {a}-{b} failed ({r.status_code}): {r.text[:300]}")
-    requests.post(f"{base}/application/calculate", headers=hw, json={"calculationType": "Full"}, timeout=300)
+        b.put("DATA_PASTE", f"A{FIRST_ROW + i}:AJ{FIRST_ROW + i + len(part) - 1}", values=part)
+    repair(b); b.calc(); refresh_filter(b)
+    b.put(IT, "A2", values=[[f"Stock as on {today:%d-%m-%Y} {now:%H:%M} IST"]])
+    problems = verify(b, grid)
+    if problems:   # once more after a fresh calculation, then stop: no history row, no done marker
+        log.warning("check: %s - calculating again", "; ".join(problems)); time.sleep(20)
+        b.calc(); refresh_filter(b); problems = verify(b, grid)
+    if problems:
+        raise RuntimeError("Sheet check failed: " + "; ".join(problems))
     # ---- Upload History: one row per DATA_PASTE update (header written once)
     HIST = "Upload History"
     hdr = ["Upload date & time (IST)", "Stock as on", "Source", "Rows pasted"] + \
@@ -214,7 +408,7 @@ def main():
         log.info("Upload History row %d written (%s)", nxt, r.status_code)
     else:
         log.warning("sheet '%s' not found - history not written", HIST)
-    for wsn in ("DATA_PROCESSING", "DATA_SUMMARY & SNAP SHOT"):   # sanity: formula errors after the update (log only)
+    for wsn in ("DATA_PROCESSING", "DATA_MIN_MAX", "DATA_CONSO_PICKING", "INDENT TODAY", "DATA_SUMMARY & SNAP SHOT"):   # sanity: formula errors after the update (log only)
         v = requests.get(f"{base}/worksheets/{quote(wsn)}/usedRange(valuesOnly=true)?$select=values", headers=hw, timeout=300)
         if v.status_code < 400:
             vals = v.json().get("values", [])
