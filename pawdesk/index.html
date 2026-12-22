@@ -198,8 +198,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const S = { doc: "", dmode: "all", d1: "", d2: "", me: null, tab: "board", board: null, runo: { calls: {} }, unit: "ALL", show: "all", newOnly: false, neverOnly: false, q: "", timers: [],
             open: null, nf: { outcome: "", date: "", text: "" }, hist: {}, saving: false, msg: null,
             agents: null, af: null, amsg: null, aunit: "",
-            pd: false, ov: false, home: null, R: { mode: "last", from: "", to: "" }, noteF: "", n1: "", n2: "",
-            L: { note: "", nfrom: "", nto: "", state: "live", type: "", unit: "", bucket: "", kind: "", show: "all", q: "", page: 0 }, list: null, listErr: "", contact: null };
+            pd: false, ov: false, home: null, R: { mode: "last", from: "", to: "" }, noteF: "", n1: "", n2: "", cmin: "", cmax: "",
+            L: { note: "", nfrom: "", nto: "", dfrom: "", dto: "", cmin: "", cmax: "", state: "live", type: "", unit: "", bucket: "", kind: "", show: "all", q: "", page: 0 }, list: null, listErr: "", contact: null };
 
 function fmtDate(d) { if (!d) return ""; return new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); }
 function fmtTime(t) { if (!t) return ""; return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
@@ -254,9 +254,31 @@ document.addEventListener("focusin", e => { const el = e.target.closest("[data-t
 const NOTE_CHOICES = () => [["none", "No note yet"], ["any", "Any note"]].concat(OUTCOMES.map(o => [o, o]));
 function noteBar(id, v, d1, d2, today) {      // team leads: filter on the last note
   return `<div class="datef admin"><span>Notes</span><select id="${id}"><option value="">All</option>${NOTE_CHOICES().map(([k, n]) => `<option value="${esc(k)}" ${v === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
-    ${v === "none" ? "" : `<label>from <input type="date" id="${id}1" value="${esc(d1)}" max="${esc(today)}"></label><label>to <input type="date" id="${id}2" value="${esc(d2)}" max="${esc(today)}"></label>`}
+    ${!v || v === "none" ? "" : `<label>saved from <input type="date" id="${id}1" value="${esc(d1)}" max="${esc(today)}"></label><label>to <input type="date" id="${id}2" value="${esc(d2)}" max="${esc(today)}"></label>`}
     ${v || d1 || d2 ? `<button class="link" id="${id}x">Clear</button>` : ""}</div>`;
 }
+
+// a typed date is used once its year is whole (typing 2026 passes 0002, 0020 and 0202 first)
+function onDate(el, fn) { if (el) el.onchange = () => { const v = el.value; if (!v || /^(19|20)\d\d-/.test(v)) fn(v); }; }
+// how many times the client came: a from / to range (22 Dec 2026)
+function cameBar(id, a, b) {
+  return `<div class="datef"><span>Came</span><input type="number" id="${id}1" min="0" step="1" inputmode="numeric" placeholder="from" value="${esc(a)}" style="width:72px">
+    <span>to</span><input type="number" id="${id}2" min="0" step="1" inputmode="numeric" placeholder="to" value="${esc(b)}" style="width:72px"><span>times</span>
+    ${!blank(a) || !blank(b) ? `<button class="link" id="${id}x">Clear</button>` : ""}</div>`;
+}
+const blank = v => v == null || v === "";
+const cameOk = (v, a, b) => (blank(a) || (v || 0) >= +a) && (blank(b) || (v || 0) <= +b);
+function onCame(id, fn) {
+  let t; const go = () => { clearTimeout(t); t = setTimeout(() => {
+    const at = document.activeElement && document.activeElement.id;
+    fn($("#" + id + "1").value.trim(), $("#" + id + "2").value.trim());
+    const n = at && $("#" + at); if (n) n.focus();           // keep typing in the same box
+  }, 500); };
+  if ($("#" + id + "1")) { $("#" + id + "1").oninput = go; $("#" + id + "2").oninput = go; }
+  if ($("#" + id + "x")) $("#" + id + "x").onclick = () => fn("", "");
+}
+// the date that goes with each reason: appointment, vaccine due, birthday; otherwise the last visit
+const DATE_NAME = { noshow: "Appointment date", vaccine: "Due date", birthday: "Birthday", high: "Last visit", otherpet: "Last visit", churned: "Last visit" };
 
 /* ---------------------------------------------------------------- login */
 function showLogin(msg) {
@@ -408,7 +430,7 @@ function board() {
   const rows = b.rows.map(r => ({ ...r, today: todayCalls(r) }));
   const units = unitStats(b, rows);
   const tot = units.reduce((a, u) => { for (const k of ["yesterday", "open", "green", "red", "back_yday", "back_7d", "notes_today"]) a[k] = (a[k] || 0) + (u[k] || 0); return a; }, { unit: "ALL" });
-  let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r) && noteOk(r));
+  let list = rows.filter(r => (S.unit === "ALL" || r.unit === S.unit) && dateOk(r) && docOk(r) && noteOk(r) && cameOk(r.visits, S.cmin, S.cmax));
   if (S.newOnly) list = list.filter(r => r.last_report === yday);
   // team leads (9 Dec 2026): tick "Never called" = only pets with no call before today
   if (isLead() && S.neverOnly) list = list.filter(r => !r.calls_before);
@@ -448,6 +470,7 @@ function board() {
       ${dateBar(b)}
       ${docBar(b)}
       ${isLead() ? noteBar("bn", S.noteF, S.n1, S.n2, b.today) : ""}
+      ${cameBar("bc", S.cmin, S.cmax)}
       <input type="search" id="q" placeholder="Search pet, client, phone, test" value="${esc(S.q)}">
       <button class="ghost" id="refresh" title="Check Runo again now">↻ Runo</button>
       <button class="ghost" id="csv">Download</button>
@@ -515,18 +538,18 @@ function wireBoard() {
   $("#newonly").onchange = e => { S.newOnly = e.target.checked; render(); };
   if ($("#neveronly")) $("#neveronly").onchange = e => { S.neverOnly = e.target.checked; render(); };
   if ($("#bn")) {
-    $("#bn").onchange = e => { S.noteF = e.target.value; render(); };
-    if ($("#bn1")) { $("#bn1").onchange = e => { S.n1 = e.target.value; render(); }; $("#bn2").onchange = e => { S.n2 = e.target.value; render(); }; }
+    $("#bn").onchange = e => { S.noteF = e.target.value; if (!S.noteF || S.noteF === "none") S.n1 = S.n2 = ""; render(); };
+    onDate($("#bn1"), v => { S.n1 = v; render(); }); onDate($("#bn2"), v => { S.n2 = v; render(); });
     if ($("#bnx")) $("#bnx").onclick = () => { S.noteF = S.n1 = S.n2 = ""; render(); };
   }
+  onCame("bc", (a, c) => { S.cmin = a; S.cmax = c; render(); });
   const df = $("#docf");
   if (df) df.onchange = () => { S.doc = df.value; render(); };
   const dm = $("#dmode");
   if (dm) {
     dm.onchange = () => { S.dmode = dm.value; if (S.dmode === "one" && !S.d1) S.d1 = ydayOf(b); render(); };
     const d1 = $("#d1"), d2 = $("#d2"), dc = $("#dclear");
-    if (d1) d1.onchange = () => { S.d1 = d1.value; render(); };
-    if (d2) d2.onchange = () => { S.d2 = d2.value; render(); };
+    onDate(d1, v => { S.d1 = v; render(); }); onDate(d2, v => { S.d2 = v; render(); });
     if (dc) dc.onclick = () => { S.dmode = "all"; S.d1 = ""; S.d2 = ""; render(); };
   }
   const q = $("#q"); q.oninput = () => { S.q = q.value; const p = q.selectionStart; render(); const n = $("#q"); n.focus(); n.setSelectionRange(p, p); };
@@ -671,15 +694,16 @@ function wireHome() {
 
 /* ---------------------------------------------------------------- Sanchu Connect + Dump (sql/72) */
 let listNo = 0, qTimer;
-function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", kind: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", ...extra }; S.list = null; loadList(); }
+function openList(state, type, extra) { S.L = { state, type, unit: S.L.unit, bucket: "", kind: "", show: "all", q: "", page: 0, note: "", nfrom: "", nto: "", dfrom: "", dto: "", cmin: "", cmax: "", ...extra }; S.list = null; loadList(); }
+const localOnly = f => !!(f.dfrom || f.dto || !blank(f.cmin) || !blank(f.cmax));       // filters the page works out from the day's lists
 // today's calls (from /api/runo) on the rows of a list
-function addToday(d) { d.rows.forEach(r => { r.today = (S.runo.calls && S.runo.calls[r.phone]) || r.today || []; if (r.today.length) r.called = true; }); return d; }
+function addToday(d) { d.rows.forEach(r => { r.today = (S.runo.calls && S.runo.calls[r.phone]) || r.today || []; r.called = r.today.length > 0; }); return d; }
 /* The day's lists are loaded once and kept in this tab; filters, search and counts then run here, without the database (sql/77).
    Nothing is written to the computer. Only notes and backend calls are asked for again, every 5 minutes. */
 const D = { ver: null, rows: null, full: false, busy: false, off: false, appts: {}, notes: {}, backend: {}, since: null, vb: "" };
 function forgetDay() { Object.assign(D, { ver: null, rows: null, full: false, busy: false, off: false, appts: {}, notes: {}, backend: {}, since: null }); kept.clear(); contacts.clear(); }
 const unpack = r => ({ phone: r[0], client_name: r[1], unit: r[2], place: r[3], state: r[4], visits: r[5], calls_n: r[6], answered_n: r[7], last_call_at: r[8], last_call_by: r[9],
-  reasons: r[10].map(x => ({ type: x[0], pet: x[1], reason: x[2], due: x[3], bucket: x[4], kind: x[5], score: +x[6] || 0, unit: x[7] })) });
+  reasons: r[10].map(x => ({ type: x[0], pet: x[1], reason: x[2], due: x[3], bucket: x[4], kind: x[5], score: +x[6] || 0, unit: x[7] })), last_visit: r[11] || "" });
 async function loadDay() {
   if (D.busy || D.off || D.full) return;
   D.busy = true; const me = S.me && S.me.id;
@@ -715,7 +739,7 @@ function localList(f) {
   const inUnit = x => !f.unit || x.unit === f.unit;
   for (const r of D.rows) {
     if (r.state !== f.state) continue;
-    const called = r.calls_n > 0 || !!calls[r.phone], us = new Set(), ts = new Set(), ks = new Set(), bs = new Set();
+    const called = !!calls[r.phone], us = new Set(), ts = new Set(), ks = new Set(), bs = new Set();
     let any = false, ok = false, due = "", score = 0;
     for (const x of r.reasons) {
       if (x.unit) us.add(x.unit);
@@ -723,6 +747,7 @@ function localList(f) {
       any = true; ts.add(x.type); if (x.kind) ks.add(x.type + "|" + x.kind); if (x.type === "churned" && x.bucket) bs.add(x.bucket);
       if (f.type && (x.type !== f.type || (f.bucket && x.bucket !== f.bucket) || (f.kind && x.kind !== f.kind))) continue;
       if (q && !`${r.client_name || ""} ${x.pet || ""} ${r.phone}`.toLowerCase().includes(q)) continue;
+      if (f.dfrom || f.dto) { const d = x.due || r.last_visit; if (!d || (f.dfrom && d < f.dfrom) || (f.dto && d > f.dto)) continue; }
       ok = true; if (x.due && x.due >= today && (!due || x.due < due)) due = x.due; if (x.score > score) score = x.score;
     }
     us.forEach(u => units[u] = (units[u] || 0) + 1);
@@ -730,7 +755,7 @@ function localList(f) {
     all.n++; if (called) all.called++;
     ts.forEach(t => { const c = types[t] || (types[t] = { n: 0, called: 0 }); c.n++; if (called) c.called++; });
     ks.forEach(k => { const [t, v] = k.split("|"); (kinds[t] || (kinds[t] = {}))[v] = (kinds[t][v] || 0) + 1; }); bs.forEach(v => buckets[v] = (buckets[v] || 0) + 1);
-    if (!ok) continue;
+    if (!ok || !cameOk(r.visits, f.cmin, f.cmax)) continue;
     const note = D.notes[r.phone] || null;
     if (f.note === "none" ? note : f.note === "any" ? !note : f.note && (!note || note.outcome !== f.note)) continue;
     if (f.note !== "none" && (f.nfrom || f.nto)) { const d = note && new Date(note.at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); if (!d || (f.nfrom && d < f.nfrom) || (f.nto && d > f.nto)) continue; }
@@ -760,6 +785,13 @@ function askList(f) {
 async function loadList(quiet) {
   const my = ++listNo;
   if (D.full) { S.list = localList(S.L); S.listErr = ""; S.busy = false; if (isList()) { if (quiet) safeRender(); else keepSearch(render); } return; }
+  if (localOnly(S.L)) {             // date and "came" filters need the day's lists: wait for them
+    S.busy = true; if (isList()) keepSearch(render);
+    if (!D.busy) await loadDay(); else while (D.busy) await new Promise(r => setTimeout(r, 300));
+    if (my !== listNo) return;
+    if (D.full) { S.list = localList(S.L); S.listErr = ""; } else S.listErr = "the day's lists did not load, so the date and Came filters cannot work. Reload the page";
+    S.busy = false; if (isList()) keepSearch(render); return;
+  }
   loadDay();
   if (quiet) kept.clear();
   const it = askList(S.L);
@@ -780,7 +812,7 @@ function keepSearch(fn) {          // redraw without losing the cursor in the se
 function listPage() {
   const f = S.L, d = S.list, dump = f.state === "dump";
   if (!d) return `<div class="empty">${S.listErr ? "Could not load the list: " + esc(S.listErr) : "Loading…"}</div>`;
-  const card = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}" aria-pressed="${f.type === k}"><span class="hd"><b style="color:var(--ink)">${num(x && x.n)}</b>${icon(k || "live")}</span>${name}<span class="meter"><i style="width:${x && x.n ? 100 * x.called / x.n : 0}%"></i></span><small>${num(x && x.called)} called</small></button>`;
+  const card = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}" aria-pressed="${f.type === k}"><span class="hd"><b style="color:var(--ink)">${num(x && x.n)}</b>${icon(k || "live")}</span>${name}<span class="meter"><i style="width:${x && x.n ? 100 * x.called / x.n : 0}%"></i></span><small>${D.full ? num(x && x.called) : "…"} called today</small></button>`;
   const cnt = n => S.busy ? "…" : num(n);
   const seg = (k, v) => `<button data-lshow="${k}" class="${f.show === k ? "on" : ""}">${v}</button>`;
   return `
@@ -790,9 +822,11 @@ function listPage() {
     <div class="lists">${card("", "All clients", d.all)}${TYPES.map(([k, v]) => card(k, v, d.types[k])).join("")}</div>
     ${KINDS[f.type] && d.kinds && d.kinds[f.type] ? `<div class="split" role="group" aria-label="Split">${[["", "All", d.types[f.type] && d.types[f.type].n]].concat(KINDS[f.type].map(([k, v]) => [k, v, d.kinds[f.type][k] || 0])).map(([k, v, n]) => `<button data-kind="${k}" class="${f.kind === k ? "on" : ""}" aria-pressed="${f.kind === k}"><b>${num(n)}</b>${v}</button>`).join("")}</div>` : ""}
     <div class="bar">
-      <div class="seg">${seg("all", `All (${cnt(d.match)})`)}${seg("red", `Not called (${cnt(d.match - d.match_called)})`)}${seg("green", `Called (${cnt(d.match_called)})`)}${seg("cb", `Call back due (${cnt(d.cb_due)})`)}</div>
+      <div class="seg">${seg("all", `All (${cnt(d.match)})`)}${seg("red", `Not called today (${D.full ? cnt(d.match - d.match_called) : "…"})`)}${seg("green", `Called today (${D.full ? cnt(d.match_called) : "…"})`)}${seg("cb", `Call back due (${cnt(d.cb_due)})`)}</div>
       ${f.type === "churned" ? `<label>Last visit <select id="lbucket"><option value="">All</option>${BUCKETS.map(([k, v]) => `<option value="${k}" ${f.bucket === k ? "selected" : ""}>${v} (${num(d.buckets[k])})</option>`).join("")}</select></label>` : ""}
       ${d.units.length > 1 || f.unit ? `<label>Unit <select id="lunit"><option value="">All units</option>${d.units.map(u => `<option value="${esc(u.unit)}" ${f.unit === u.unit ? "selected" : ""}>${esc(title(u.unit))} (${num(u.n)})</option>`).join("")}</select></label>` : ""}
+      <div class="datef"><span>${esc(DATE_NAME[f.type] || "Date")}</span><label>from <input type="date" id="ld1" value="${esc(f.dfrom)}" min="2019-01-01"></label><label>to <input type="date" id="ld2" value="${esc(f.dto)}" min="2019-01-01"></label>${f.dfrom || f.dto ? `<button class="link" id="ldx">Clear</button>` : ""}</div>
+      ${cameBar("lc", f.cmin, f.cmax)}
       ${isLead() && S.ov ? noteBar("ln", f.note, f.nfrom, f.nto, d.today) : ""}
       <input type="search" id="lq" placeholder="Search pet, parent, phone" value="${esc(f.q)}">
       <button class="ghost" id="lrefresh">↻ Runo</button>
@@ -803,8 +837,8 @@ function listPage() {
       <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
       ${d.shown > 200 ? `<div class="bar" style="margin-top:12px"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
         <span>${num(f.page * 200 + 1)} to ${num(f.page * 200 + d.rows.length)} of ${num(d.shown)}</span><button class="ghost" data-page="${f.page + 1}" ${(f.page + 1) * 200 < d.shown ? "" : "disabled"}>Next</button></div>` : ""}`
-    : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who were called but have not come move here every Monday." : "Nobody to call."}</div>`}
-    <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call. A client leaves the morning after their next bill.
+    : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto || localOnly(f) ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who were called but have not come move here every Monday." : "Nobody to call."}</div>`}
+    <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call <b>today</b>. Every morning all rows start white again; earlier calls show under Runo calls. A client leaves the morning after their next bill.
       ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
              : "Each client is on the list that fits best: Churned holds only clients with no other reason to call. Every Monday, clients called last week who have not come move to the Dump. Those not called yet stay; the no-show, vaccine, birthday and other-pet lists start again each month."}</div>`;
 }
@@ -819,7 +853,7 @@ function listRow(r, today) {
   const f = S.L, n = r.note, why = f.type ? r.reasons.slice().sort((a, b) => (b.type === f.type) - (a.type === f.type)) : r.reasons;
   const calls = r.today.map(c => `<span class="pill ${c.ok ? "g" : ""}">today ${esc(c.t)} ${esc(c.by)} · ${c.ok ? "answered" : "not answered"}</span>`).join("")
     + (r.calls_n ? `<div class="mute">${r.calls_n} earlier · ${r.answered_n} answered, last ${esc(fmtDate(r.last_call_at))}${r.last_call_by ? " " + esc(r.last_call_by) : ""}</div>` : "");
-  return `<tr class="click ${r.called ? "green" : "red"}" data-phone="${esc(r.phone)}">
+  return `<tr class="click ${r.called ? "green" : ""}" data-phone="${esc(r.phone)}">
     <td class="phone"><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></td>
     <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div>${came(r.visits)}</td>
     <td class="hide-m">${esc(title(r.unit))}${r.place ? `<div><span class="pill new">${esc(title(r.place))}</span></div>` : ""}</td>
@@ -837,10 +871,13 @@ function wireList() {
   if ($("#lunit")) $("#lunit").onchange = e => set({ unit: e.target.value });
   if ($("#lbucket")) $("#lbucket").onchange = e => set({ bucket: e.target.value });
   if ($("#ln")) {
-    $("#ln").onchange = e => set({ note: e.target.value });
-    if ($("#ln1")) { $("#ln1").onchange = e => set({ nfrom: e.target.value }); $("#ln2").onchange = e => set({ nto: e.target.value }); }
+    $("#ln").onchange = e => set({ note: e.target.value, ...(e.target.value && e.target.value !== "none" ? {} : { nfrom: "", nto: "" }) });
+    onDate($("#ln1"), v => set({ nfrom: v })); onDate($("#ln2"), v => set({ nto: v }));
     if ($("#lnx")) $("#lnx").onclick = () => set({ note: "", nfrom: "", nto: "" });
   }
+  onDate($("#ld1"), v => set({ dfrom: v })); onDate($("#ld2"), v => set({ dto: v }));
+  if ($("#ldx")) $("#ldx").onclick = () => set({ dfrom: "", dto: "" });
+  onCame("lc", (a, c) => set({ cmin: a, cmax: c }));
   $$("[data-page]").forEach(el => el.onclick = async () => { S.L.page = +el.dataset.page; await loadList(); scrollTo(0, 0); });
   $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
   $("#lrefresh").onclick = async () => { kept.clear(); await loadRuno(); loadList(); };
