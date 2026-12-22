@@ -338,46 +338,66 @@ def main():
             why["already in today's other slot"] += 1; continue
         pool.append(f)
     log.info("eligible numbers: %d; left out: %s", len(pool), dict(why))
+    yr = defaultdict(lambda: [0, 0])
+    for f in feats:
+        y = f["first_visit"].year
+        yr[y][0] += 1
+    for f in pool:
+        yr[f["first_visit"].year][1] += 1
+    log.info("coverage by year of FIRST bill (all numbers / eligible): %s", {y: tuple(v) for y, v in sorted(yr.items())})
+    eu = defaultdict(int)
+    for f in pool:
+        eu[f["unit"]] += 1
+    log.info("eligible by unit: %s", dict(eu))
+    unk = defaultdict(int)
+    for f in feats:
+        if not f["blocked"] and f["unit"] not in UNITS and f["unit"] != "BLR":
+            o = old.get(f["phone"])
+            unk[(f["db_unit"] or (o[0] if o else "no clinic found"))[:40]] += 1
+    log.info("not in a unit (top 12): %s", sorted(unk.items(), key=lambda x: -x[1])[:12])
 
     spends = defaultdict(list)
     for f in pool:
         spends[f["unit"]].append(f["spend"] or 0)
     p90 = {u: sorted(v)[int(len(v) * 0.9)] if v else 0 for u, v in spends.items()}
 
+    # 22 Dec 2026: EQUAL split between the units. Each unit's own queue = its lane customers first, then the fill-up
+    # lanes, then any other customer of the unit (most recent first). Every unit gets the same share; a unit that runs
+    # out hands its unused share to the others in equal parts.
     picked, chosen = [], set()
     for gap in (3, 2, 1, 0):
         recent = {p for p, ds in hist.items() if any(0 < (today - d).days <= gap or (d == today) for d in ds)} if gap else \
                  {p for p, ds in hist.items() if today in ds}
-        cand = [f for f in pool if f["phone"] not in recent and f["phone"] not in chosen]
         by_unit = defaultdict(list)
-        for f in cand:
-            by_unit[f["unit"]].append(f)
-        stages = [("lane", None)] + [("fill", c) for c in FILL] + [("fill", "ANY")]
-        for kind, code in stages:
-            queues = {}
-            for u in UNITS:
-                codes = lanes[u] if kind == "lane" else [code]
-                q = []
+        for f in pool:
+            if f["phone"] not in recent and f["phone"] not in chosen:
+                by_unit[f["unit"]].append(f)
+        queues = {}
+        for u in UNITS:
+            q, seen = [], set()
+            for kind, codes in [("lane", lanes[u])] + [("fill", [c]) for c in FILL] + [("fill", ["ANY"])]:
                 for c in codes:
                     if c == "ANY":
-                        sel = [f for f in by_unit[u] if f["phone"] not in chosen]
-                        sel.sort(key=lambda f: -f["last_visit"].toordinal())
-                        q += [(f, "ANY") for f in sel]
+                        sel = sorted(by_unit[u], key=lambda f: -f["last_visit"].toordinal())
                     else:
-                        sel = [f for f in by_unit[u] if f["phone"] not in chosen and in_lane(c, f, today, p90)]
-                        sel.sort(key=lambda f, c=c: lane_sort_key(c, f, today))
-                        q += [(f, c) for f in sel]
-                queues[u] = q
-            idx = {u: 0 for u in UNITS}
-            while len(picked) < TARGET and any(idx[u] < len(queues[u]) for u in UNITS):
-                for u in UNITS:
-                    while idx[u] < len(queues[u]) and queues[u][idx[u]][0]["phone"] in chosen:
-                        idx[u] += 1
-                    if idx[u] < len(queues[u]) and len(picked) < TARGET:
-                        f, c = queues[u][idx[u]]; idx[u] += 1
-                        chosen.add(f["phone"]); picked.append((f, c, kind))
-            if len(picked) >= TARGET:
-                break
+                        sel = sorted([f for f in by_unit[u] if in_lane(c, f, today, p90)], key=lambda f, c=c: lane_sort_key(c, f, today))
+                    for f in sel:
+                        if f["phone"] not in seen:
+                            seen.add(f["phone"]); q.append((f, c, kind))
+            queues[u] = q
+        active = [u for u in UNITS if queues[u]]
+        while len(picked) < TARGET and active:
+            share = max(1, (TARGET - len(picked)) // len(active))
+            for u in list(active):
+                take, queues[u] = queues[u][:share], queues[u][share:]
+                for f, c, kind in take:
+                    if len(picked) >= TARGET:
+                        break
+                    chosen.add(f["phone"]); picked.append((f, c, kind))
+                if not queues[u]:
+                    active.remove(u)
+                if len(picked) >= TARGET:
+                    break
         log.info("after the %d-day gap rule: %d numbers", gap, len(picked))
         if len(picked) >= TARGET:
             break
