@@ -4,6 +4,8 @@ name: Adyar daily picture to WhatsApp
 # "Adyar Daily/Adyar_Daily_<day>.png", then sent to WhatsApp through Green API.
 # Started every morning around 6:30 AM IST by morning-start.yml (woken by cron-job.org) with send_at=08:00:
 # it waits for yesterday's files, builds the picture + text, then sends at exactly 8:00 AM.
+# 22-12-2026: Daily Sales Report FIRST - with after_sales_report=10:30 it sends only once the Sheet script has saved
+# today's status (Gofrugal Upload/Sales_Report_Status.json: posted / stopped / post_failed), at the latest 10:30 AM.
 # Backups: hub-catchup.yml (cron-job.org, 8:00 and 10:00) - those only send if nothing went out yet.
 # Picture = HTML rendered by the runner's Google Chrome (playwright channel=chrome).
 # Secrets: GREEN_API_URL, GREEN_ID_INSTANCE, GREEN_API_TOKEN (console.green-api.com),
@@ -28,6 +30,9 @@ on:
       wait_until:
         description: "HH:MM IST - keep checking for yesterday's files until then"
         required: false
+      after_sales_report:
+        description: "HH:MM IST - send only after today's Daily Sales Report is posted (latest at this time; empty = don't wait)"
+        required: false
       units_only:
         description: "Only the all-units pictures to the Strategists group (not the Adyar group)"
         type: boolean
@@ -44,7 +49,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 300   # 22-12-2026: 6:00 start can wait for the sales report until 10:30
     steps:
       - name: Already sent?
         id: chk
@@ -94,6 +99,7 @@ jobs:
           [ -n "${{ inputs.send_at }}" ] && args="$args --send-at ${{ inputs.send_at }}"
           [ "${{ inputs.units_only }}" = "true" ] && args="$args --units-only"
           [ -n "${{ inputs.wait_until }}" ] && args="$args --wait-until ${{ inputs.wait_until }}"
+          [ -n "${{ inputs.after_sales_report }}" ] && args="$args --after-sales-report ${{ inputs.after_sales_report }}"
           python adyar_daily.py $args
           mkdir -p marker && echo "${{ steps.chk.outputs.day }}" > marker/sent.txt
       - name: Picture

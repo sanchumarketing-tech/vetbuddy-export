@@ -13,6 +13,14 @@ on:
     - cron: "0,30 21-23 * * *"
     - cron: "0,30 0-3 * * *"
   workflow_dispatch:
+    inputs:
+      keep_trying_until:
+        description: "HH:MM IST - if the shops are still behind, look again every 10 min until then (empty = one try)"
+        required: false
+
+# 22-12-2026: the 8:00 AM catch-up (hub-catchup.yml, cron-job.org) starts this with keep_trying_until=09:55, so a
+# shop that syncs late (e.g. Coimbatore at 9:45) still gets the Gofrugal file into SharePoint before the 10:00 AM
+# sales report try (gsheet/live/SharePointImport.gs: tries at 9:00, 9:30 and 10:00).
 
 concurrency:
   group: gofrugal-retry
@@ -21,7 +29,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,4 +64,12 @@ jobs:
           GOFRUGAL_SYNC_MAX_MIN: "0"   # 21 Nov 2026: check once, no waiting, download anyway
         run: |
           if [ -z "$GOFRUGAL_SYNC_USER" ]; then echo "Gofrugal sync checkpoint not set up (GOFRUGAL_SYNC_USER) - nothing to do"; exit 0; fi
-          python vetbuddy_sales_export.py --gofrugal-only
+          until="${{ inputs.keep_trying_until }}"
+          while true; do
+            if python vetbuddy_sales_export.py --gofrugal-only; then exit 0; fi   # 0 = file uploaded or already there
+            now=$(TZ=Asia/Kolkata date +%H:%M)
+            if [ -z "$until" ] || [ "$(TZ=Asia/Kolkata date -d "+10 min" +%H:%M)" \> "$until" ] || [ "$now" \> "$until" ]; then
+              echo "::error::Gofrugal still not synced at $now IST - no more tries"; exit 1
+            fi
+            echo "Still behind at $now IST - looking again in 10 minutes (until $until)"; sleep 600
+          done

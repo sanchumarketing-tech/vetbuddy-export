@@ -146,4 +146,5 @@ jobs:
                  --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length')
           if [ "$busy" != "0" ]; then echo "Adyar report already started today - waiting to send at 8:00."; exit 0; fi
           gh api -X POST "repos/$REPO/actions/workflows/adyar-daily.yml/dispatches" -f ref=main \
-            -f 'inputs[send_at]=08:00' -f 'inputs[wait_until]=09:45' && echo "Started Adyar report (sends at 8:00 AM IST)"
+            -f 'inputs[send_at]=08:00' -f 'inputs[wait_until]=10:00' -f 'inputs[after_sales_report]=10:30' \
+            && echo "Started Adyar report (sends after the Daily Sales Report is posted, latest 10:30 AM IST)"

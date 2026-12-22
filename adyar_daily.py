@@ -1253,6 +1253,33 @@ def wa_text(text):
 
 
 # ---------------------------------------------------------------- main
+def wait_for_sales_report(latest):
+    """22 Dec 2026: the Daily Sales Report goes to WhatsApp FIRST. Wait until the Sheet script (SharePointImport.gs)
+    saves today's status in Gofrugal Upload/Sales_Report_Status.json (posted / stopped / post_failed);
+    send anyway at `latest` (HH:MM IST) so the pictures are never lost."""
+    import time
+    today, last = dt.datetime.now(IST).date().isoformat(), _ist_today_at(latest)
+    while True:
+        st = {}
+        try:
+            h = {"Authorization": f"Bearer {vs.graph_token()}"}
+            drive = vs.sp_drive(h)["id"]
+            r = requests.get(f"{vs.GRAPH}/drives/{drive}/root:/{quote(FOLDERS_GF[0])}/Sales_Report_Status.json:/content",
+                             headers=h, timeout=60)
+            if r.status_code == 200:
+                st = r.json()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Sales report status not readable: %s", str(e)[:150])
+        if st.get("date") == today:
+            log.info("Sales report %s at %s - sending the pictures now", st.get("state"), st.get("at"))
+            return
+        if dt.datetime.now(IST) >= last:
+            log.warning("No sales report status for today by %s IST - sending the pictures anyway", latest)
+            return
+        log.info("Waiting for the Daily Sales Report to be posted first - checking again in 2 min (latest %s)", latest)
+        time.sleep(120)
+
+
 def _ist_today_at(hhmm):
     hh, mm = (int(x) for x in hhmm.split(":"))
     now = dt.datetime.now(IST)
@@ -1266,6 +1293,8 @@ def main():
     ap.add_argument("--units-only", action="store_true", help="only the all-units pictures (UNITS_WA_CHAT), not the Adyar group")
     ap.add_argument("--send-at", default="", help="HH:MM IST - build early, send exactly at this time")
     ap.add_argument("--wait-until", default="", help="HH:MM IST - keep checking for yesterday's files until then")
+    ap.add_argument("--after-sales-report", default="",
+                    help="HH:MM IST - send only after today's Daily Sales Report is posted, at the latest at this time")
     a = ap.parse_args()
     day = dt.date.fromisoformat(a.date) if a.date else (dt.datetime.now(IST) - dt.timedelta(days=1)).date()
     import time
@@ -1354,6 +1383,8 @@ def main():
         if wait > 0:
             log.info("Picture ready - waiting %.0f min to send at %s IST", wait / 60, a.send_at)
             time.sleep(wait)
+    if a.after_sales_report:
+        wait_for_sales_report(a.after_sales_report)
     cap = f"Sanchu Adyar – {day.strftime('%d %b %Y')}: walk-ins {d['walkins']}, sales {inr(d['total'])}"
     ok = True
     if not a.units_only:

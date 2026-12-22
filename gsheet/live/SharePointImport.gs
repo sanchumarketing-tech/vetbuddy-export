@@ -8,8 +8,8 @@
    same saveUpload, so "Undo last upload" works for it too).
 
    Timing: a daily trigger wakes up between 8:15 and 8:45 and books a one-time run for
-   9:00:00. If the files for yesterday are not in SharePoint yet, it tries once more at 9:30 AM
-   (20-11-2026: two tries only); after that there is no report that day.
+   9:00:00. If the files for yesterday are not in SharePoint yet, it tries again at 9:30 AM and at 10:00 AM
+   (22-12-2026: three tries - 9:00, 9:30, 10:00); after the 10:00 try there is no report that day.
    Each run is written to the sheet "Auto Import Log".
 
    Setup (once): menu Sales Report > SharePoint auto import >
@@ -27,7 +27,7 @@ var SPI = {
   VB_RE: /^VetBuddy_GoodsServices_MTD_(\d{4}-\d{2}-\d{2})_to_(\d{4}-\d{2}-\d{2})\.xlsx$/i,
   GF_RE: /^Gofrugal_Pharmacy_MTD_(\d{4}-\d{2}-\d{2})_to_(\d{4}-\d{2}-\d{2})\.xlsx$/i,
   RUN_AT: [9, 0],          // 9:00 AM
-  SECOND_TRY: [9, 30],     // 20-11-2026: two tries only - 9:00 and 9:30 AM; then no report that day (never a half report)
+  RETRIES: [[9, 30], [10, 0]],   // 22-12-2026: tries at 9:00, 9:30 and 10:00 AM; then no report that day (never a half report)
   LOG_SHEET: 'Auto Import Log',
   SHEETJS: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'  // same library as the upload window
 };
@@ -53,7 +53,7 @@ function spiInstall() {
   spiRemoveTriggers_(['spiDaily', 'spiRun']);
   ScriptApp.newTrigger('spiDaily').timeBased().atHour(SPI.RUN_AT[0] - 1).nearMinute(30).everyDays(1).inTimezone(SPI.TZ).create();
   SpreadsheetApp.getUi().alert('Daily import is ON.\nEvery morning at 9:00 AM the report is updated from SharePoint ' +
-    '(if the files are late, it tries once more at 9:30 AM, then stops for the day).\nSee the sheet "' + SPI.LOG_SHEET + '".');
+    '(if the files are late, it tries again at 9:30 and 10:00 AM, then stops for the day).\nSee the sheet "' + SPI.LOG_SHEET + '".');
 }
 
 function spiUninstall() {
@@ -90,14 +90,18 @@ function spiRun() {
   var p = PropertiesService.getScriptProperties();
   var today = spiDay_(0), want = spiDay_(-1);
   if (p.getProperty('SPI_DONE_DATE') === today) return;          // already updated today
-  // 20-11-2026: two tries only (9:00 and 9:30 AM), both files needed - never a report with half the sales
-  var second = spiTodayAt_(SPI.SECOND_TRY[0], SPI.SECOND_TRY[1]).getTime();
-  var lastTry = Date.now() >= second - 5 * 60000;
+  // 22-12-2026: three tries (9:00, 9:30 and 10:00 AM), both files needed - never a report with half the sales
+  var now = Date.now(), next = null;
+  SPI.RETRIES.forEach(function (t) {
+    var at = spiTodayAt_(t[0], t[1]).getTime();
+    if (next === null && at - 5 * 60000 > now) next = at;          // the next try still to come today
+  });
+  var lastTry = next === null;
   // 26-11-2026: the next try is booked BEFORE the import, so a Google server error in the middle of the import
-  // ("We're sorry, a server error occurred") can no longer skip the 9:30 try. After the 9:30 try there is one
+  // ("We're sorry, a server error occurred") can no longer skip the next try. After the 10:00 try there is one
   // safety re-run 20 minutes later, used only when that try crashed - never when the files are missing.
   var crashRetry = lastTry && p.getProperty('SPI_CRASH_DATE') !== today;
-  if (!lastTry) ScriptApp.newTrigger('spiRun').timeBased().at(new Date(second)).create();
+  if (!lastTry) ScriptApp.newTrigger('spiRun').timeBased().at(new Date(next)).create();
   else if (crashRetry) { p.setProperty('SPI_CRASH_DATE', today); ScriptApp.newTrigger('spiRun').timeBased().after(20 * 60000).create(); }
   var r;
   try {
@@ -120,14 +124,33 @@ function spiRun() {
     return;
   }
   if (lastTry) { spiRemoveTriggers_(['spiRun']); spiStopped_(today); return; }   // files still missing: stop for the day
-  // not the last try: the 9:30 try is already booked
+  // not the last try: the next try (9:30 or 10:00) is already booked
 }
 
 function spiStopped_(today) {
   var p = PropertiesService.getScriptProperties();
   if (p.getProperty('SPI_STOP_DATE') === today) return;
   p.setProperty('SPI_STOP_DATE', today);
-  spiLog_('', '', 'Stopped: the files were not complete at the 9:30 AM try - no sales report today.');
+  spiLog_('', '', 'Stopped: the files were not complete at the 10:00 AM try - no sales report today.');
+  spiFlag_('stopped');
+}
+
+/* 22-12-2026: the sales report goes to WhatsApp FIRST, the Adyar + all-units pictures after it.
+   This saves "Sales Report Status" in SharePoint (Sales Reports Sanchu / Gofrugal Upload / Sales_Report_Status.json);
+   the GitHub Adyar job (adyar_daily.py --after-sales-report) waits for today's status before it sends.
+   state: posted = report picture sent, stopped = no report today, post_failed = all 3 post tries failed. */
+function spiFlag_(state) {
+  try {
+    var g = spiGraph_();
+    var body = JSON.stringify({ date: spiDay_(0), state: state, at: Utilities.formatDate(new Date(), SPI.TZ, 'yyyy-MM-dd HH:mm:ss') });
+    var r = UrlFetchApp.fetch('https://graph.microsoft.com/v1.0/drives/' + g.drive + '/root:/' + encodeURIComponent(SPI.GF_FOLDER) +
+                              '/Sales_Report_Status.json:/content', {
+      method: 'put', contentType: 'application/json', payload: body,
+      headers: { Authorization: 'Bearer ' + g.token }, muteHttpExceptions: true });
+    if (r.getResponseCode() >= 300) throw new Error('SharePoint ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  } catch (e) {
+    try { spiLog_('', '', 'Sales report status (' + state + ') not saved for the Adyar job: ' + e.message); } catch (e2) {}
+  }
 }
 
 // after a successful import: the picture to WhatsApp (once a day)
@@ -142,10 +165,11 @@ function spiPost() {
   p.setProperty('SPI_POST_TRY', today + '|' + n);
   if (n < 3) ScriptApp.newTrigger('spiPost').timeBased().after(10 * 60000).create();
   var shot;
-  try { shot = snapImage_(today); } catch (e) { spiLog_('', '', 'Picture FAILED (try ' + n + '/3): ' + e.message); return; }
-  try { waSend_(shot.img, waTitle_()); } catch (e) { spiLog_('', '', 'WhatsApp post FAILED (try ' + n + '/3): ' + e.message); return; }
+  try { shot = snapImage_(today); } catch (e) { spiLog_('', '', 'Picture FAILED (try ' + n + '/3): ' + e.message); if (n >= 3) spiFlag_('post_failed'); return; }
+  try { waSend_(shot.img, waTitle_()); } catch (e) { spiLog_('', '', 'WhatsApp post FAILED (try ' + n + '/3): ' + e.message); if (n >= 3) spiFlag_('post_failed'); return; }
   p.setProperty('SPI_POSTED_DATE', today);
   spiRemoveTriggers_(['spiPost']);
+  spiFlag_('posted');                                              // 22-12-2026: now the Adyar job may send
 }
 
 /* ---------------- Gofrugal sync mail (19-11-2026) ----------------
@@ -203,7 +227,7 @@ function spiSyncMail() {
     }
   }
   lines.push('', 'Backup status Active and Backup request - Incremental have been sent automatically; the job keeps retrying',
-             '(no report that day if still not synced by the 9:30 AM try). Please check the shop systems / internet.',
+             '(no report that day if still not synced by the 10:00 AM try). Please check the shop systems / internet.',
              'The 9 AM WhatsApp sales report waits for the Gofrugal file.');
   var subj = 'Gofrugal data not synced - ' + today + (units.length ? ' - ' + units.join(', ') : '');
   MailApp.sendEmail(SPI_MAIL_TO, subj, lines.join('\n'));
@@ -638,6 +662,7 @@ function waSendNow() {
     var s = snapImage_(day);
     var title = waTitle_();
     waSend_(s.img, title);
+    spiFlag_('posted');                                            // 22-12-2026: lets a waiting Adyar job send
     ui.alert('Sent to WhatsApp group "' + (waProps_().getProperty('WA_GROUP_NAME') || '') + '": ' + title);
   } catch (e) { ui.alert('WhatsApp send failed:\n' + e.message); }
 }

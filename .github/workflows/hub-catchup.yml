@@ -1,6 +1,7 @@
 name: MIS Upload Hub catch-up
 
-# 9 Dec 2026: started by cron-job.org (8:00 AM and 10:00 AM IST). Makes sure yesterday's VetBuddy export and
+# 9 Dec 2026: started by cron-job.org (8:00 AM and 10:00 AM IST).
+# 22-12-2026: also starts the Gofrugal retry (keeps trying until 9:55) so the 10:00 sales report try has the file. Makes sure yesterday's VetBuddy export and
 # Corefactor call logs reached the MIS Upload Hub even if the normal "when the export finishes" start was missed.
 # Each of the two sends checks its own "already sent" marker first, so nothing is sent twice.
 # 10 Dec 2026: also starts the Adyar daily picture + insights to the WhatsApp group (adyar-daily.yml),
@@ -22,7 +23,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/adyar-daily.yml/dispatches" -f ref=main \
+            -f 'inputs[wait_until]=10:20' -f 'inputs[after_sales_report]=10:30' \
             && echo "started adyar-daily.yml" || echo "::warning::could not start adyar-daily.yml"
+      - name: Gofrugal retry - keep trying until 9:55 AM IST (for the 10:00 AM sales report try)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |   # 22-12-2026: does nothing when today's Gofrugal file is already in SharePoint
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/gofrugal-retry.yml/dispatches" -f ref=main \
+            -f 'inputs[keep_trying_until]=09:55' && echo "started gofrugal-retry.yml" || echo "::warning::could not start gofrugal-retry.yml"
       - name: WhatsApp camp data (9 AM list)
         env:
           GH_TOKEN: ${{ github.token }}
