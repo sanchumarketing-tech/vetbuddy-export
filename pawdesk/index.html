@@ -199,11 +199,100 @@
     .drawer { padding:0 14px 40px; } .drawer .head { margin:0 -14px 14px; padding:16px 14px; }
   }
   @media (prefers-reduced-motion:reduce) { .drawer.in { animation:none; } }
+
+  /* ======== 23 Dec 2026: calling desk ======== */
+  :root { --bg:#f2f6fa; --navy:#0f3459; --mint:#13a56e; }
+  body { background:var(--bg); }
+  h2, .lhead h2 { letter-spacing:-.01em; }
+  .rail { background:var(--navy); border-right:0; color:#c8dcef; padding:16px 0 14px 12px; }
+  .rail .logo { background:#fff; border-radius:14px; padding:8px 10px; width:calc(100% - 12px); margin:0 0 4px; }
+  .rail .name { color:#fff; margin:8px 8px 14px; }
+  .rail nav button { color:#c8dcef; border-radius:12px 0 0 12px; padding:10px 12px; position:relative; }
+  .rail nav button:hover { background:rgba(255,255,255,.08); color:#fff; }
+  .rail nav button.on { background:var(--bg); color:var(--navy); }
+  .rail nav button.on::before, .rail nav button.on::after { content:""; position:absolute; right:0; width:14px; height:14px; background:transparent; pointer-events:none; }
+  .rail nav button.on::before { top:-14px; border-bottom-right-radius:14px; box-shadow:5px 5px 0 5px var(--bg); }
+  .rail nav button.on::after { bottom:-14px; border-top-right-radius:14px; box-shadow:5px -5px 0 5px var(--bg); }
+  .rail nav em { background:rgba(255,255,255,.12); color:#e3effa; border-radius:99px; padding:0 8px; margin-right:8px; }
+  .rail nav button.on em { background:var(--brand-soft); color:var(--navy); }
+  .findbtn { display:flex; align-items:center; gap:9px; margin:0 12px 14px 0; padding:8px 10px; border-radius:10px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.06); color:#dbe9f6; cursor:pointer; font-size:14.5px; }
+  .findbtn:hover { background:rgba(255,255,255,.12); } .findbtn span { flex:1; text-align:left; } .findbtn svg.i { width:18px; height:18px; }
+  kbd { font:600 11.5px/1 var(--body); border:1px solid #c3d2df; border-bottom-width:2px; border-radius:5px; padding:2px 5px; background:#fff; color:#38506a; }
+  .findbtn kbd { background:transparent; color:#9fbcd8; border-color:rgba(255,255,255,.25); }
+  .me { border-top:1px solid rgba(255,255,255,.14); margin-right:12px; color:#9fbcd8; } .me b { color:#fff; }
+  .me button.ghost { background:transparent; color:#dbe9f6; border-color:rgba(255,255,255,.3); }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration:.16s; }
+
+  .lhead { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:4px 0 16px; }
+  .lhead h2 { font-size:30px; margin:0; } .lhead .acts { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  label.find { display:flex; align-items:center; gap:8px; background:#fff; border:1px solid #c3d2df; border-radius:12px; padding:0 12px; color:var(--mute); }
+  label.find:focus-within { border-color:var(--brand); box-shadow:0 0 0 3px var(--brand-soft); } label.find input { border:0; box-shadow:none !important; padding:10px 0; min-width:250px; outline:none; }
+  label.find svg.i { width:18px; height:18px; }
+  .callbtn { display:flex; align-items:center; gap:10px; background:var(--pink); color:#fff; border:0; border-radius:14px; padding:9px 18px 9px 14px; cursor:pointer; text-align:left; box-shadow:0 6px 16px -8px rgba(240,42,91,.7); }
+  .callbtn span { font:700 17px/1.1 var(--display); } .callbtn small { display:block; font:500 12.5px/1.2 var(--body); opacity:.9; }
+  .callbtn:hover { background:#d81c4c; } .callbtn:disabled { background:#c9d3dd; box-shadow:none; cursor:default; }
+  .folders { display:flex; gap:4px; overflow-x:auto; margin:0; padding:0 6px; grid-template-columns:none; }
+  .folders button { flex:1 1 0; min-width:132px; background:#e3ebf3; border:0; border-radius:14px 14px 0 0; padding:11px 14px 10px; gap:1px; box-shadow:none; position:relative; }
+  .folders button:hover { background:#d6e2ed; border:0; }
+  .folders button.on { background:#fff; box-shadow:none; z-index:1; } .folders button.on::after { content:""; position:absolute; left:0; right:0; bottom:-2px; height:4px; background:#fff; }
+  .folders .ft { display:flex; align-items:center; gap:7px; color:#38506a; font-weight:600; font-size:14px; } .folders .ft svg.i { width:18px; height:18px; color:var(--brand); }
+  .folders button.on .ft { color:var(--navy); } .folders b { font:700 24px/1.15 var(--display); margin-top:2px; }
+  .sheet { background:#fff; border-radius:16px; padding:16px 16px 6px; box-shadow:0 1px 0 var(--line), 0 10px 30px -22px rgba(15,52,89,.45); margin-bottom:16px; }
+  .sheet .tw { border:0; border-radius:0; margin:0 -16px; } .sheet table th { background:#f6f9fc; }
+  .sheet .split { margin-bottom:12px; } .sheet .bar.more { background:#f6f9fc; border-radius:12px; padding:10px 12px; }
+  .seg em { font-style:normal; font-variant-numeric:tabular-nums; color:var(--mute); margin-left:3px; } .seg button.on em { color:var(--brand); }
+  .morebtn { display:inline-flex; align-items:center; gap:6px; } .morebtn svg.i { width:17px; height:17px; } .morebtn.on { border-color:var(--brand); color:var(--brand); }
+  .morebtn em { font-style:normal; background:var(--brand); color:#fff; border-radius:99px; padding:0 7px; font-size:12px; }
+  .bar.pager { justify-content:center; padding:12px 0; }
+  tr.green > td { transition:background .4s; } td.phone a { color:var(--navy); font-weight:600; text-decoration:none; } td.phone a:hover { text-decoration:underline; }
+
+  .stage { position:fixed; inset:0; z-index:19; background:rgba(15,52,89,.55); backdrop-filter:blur(3px); display:flex; flex-direction:column; align-items:center; overflow-y:auto; padding:0 16px 40px; }
+  .sthead { position:sticky; top:0; width:min(860px, 100%); display:flex; gap:14px; align-items:center; color:#fff; padding:16px 0 12px; z-index:2; }
+  .sthead .prog { flex:1; display:grid; gap:4px; } .sthead .prog b { font:700 19px/1.1 var(--display); } .sthead .prog span:not(.track) { font-size:13.5px; color:#cfe2f4; }
+  .sthead .track { height:5px; background:rgba(255,255,255,.2); border-radius:9px; overflow:hidden; display:block; } .sthead .track i { display:block; height:100%; background:#fff; border-radius:9px; transition:width .3s; }
+  .sthead .keys { font-size:12.5px; color:#cfe2f4; } .sthead .keys kbd { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.3); }
+  .sthead .ghost { background:transparent; color:#fff; border-color:rgba(255,255,255,.4); }
+  .callcard { width:min(860px, 100%); background:#fff; border-radius:20px; padding:24px 26px 18px; box-shadow:0 30px 60px -30px rgba(0,0,0,.5); display:grid; gap:18px; }
+  .callcard.from-r { animation:cin .24s cubic-bezier(.2,.8,.2,1); } .callcard.from-l { animation:cinl .24s cubic-bezier(.2,.8,.2,1); }
+  @keyframes cin { from { transform:translateX(36px); opacity:0; } } @keyframes cinl { from { transform:translateX(-36px); opacity:0; } }
+  .callcard.done { text-align:center; justify-items:center; padding:48px; } .callcard.done h3 { font:700 26px/1.2 var(--display); margin:0; }
+  .who .tel { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .dial { display:inline-flex; align-items:center; gap:12px; background:var(--pink); color:#fff; text-decoration:none; border-radius:16px; padding:10px 22px 10px 16px; font:700 34px/1 var(--display); letter-spacing:.02em; }
+  .dial:hover { background:#d81c4c; } .dial svg.i { width:28px; height:28px; }
+  .who .tel .ghost { display:inline-flex; gap:6px; align-items:center; } .who .tel .ghost svg.i { width:16px; height:16px; }
+  .who h3 { font:700 24px/1.2 var(--display); margin:14px 0 2px; } .who .meta { color:var(--mute); }
+  .tags { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .tag { display:inline-flex; align-items:center; gap:7px; background:var(--brand-soft); color:var(--navy); border-radius:99px 12px 12px 99px; padding:4px 14px 4px 4px; font-weight:600; }
+  .tag i { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:#fff; color:var(--brand); } .tag i svg.i { width:17px; height:17px; }
+  .tag small { font-weight:400; color:var(--mute); margin-left:2px; }
+  .whyc { display:grid; gap:10px; border-left:3px solid var(--line); padding-left:14px; } .whyc > div { display:flex; gap:10px; align-items:flex-start; }
+  .whyc .ico { flex:none; } .whyc .lead { order:-1; }
+  .facts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .facts > div { display:contents; }
+  .outcomes.big { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+  .outcomes.big button { display:flex; align-items:center; gap:8px; justify-content:flex-start; padding:10px 12px; border-radius:12px; border:1px solid #c3d2df; background:#fff; cursor:pointer; font-weight:600; text-align:left; }
+  .outcomes.big button:hover { border-color:var(--brand); } .outcomes.big button.on { background:var(--navy); color:#fff; border-color:var(--navy); } .outcomes.big button.on kbd { background:transparent; color:#fff; }
+  .noterow { display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap; } .noterow label { color:var(--mute); display:flex; gap:6px; align-items:center; } .noterow textarea { flex:1; min-width:260px; min-height:46px; resize:vertical; }
+  .callcard footer { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding-top:14px; } .callcard footer .sp { flex:1; }
+  .callcard footer .primary { padding:10px 22px; font-size:16px; }
+  .finder { position:fixed; top:12vh; left:50%; transform:translateX(-50%); width:min(620px, calc(100vw - 24px)); background:#fff; border-radius:18px; z-index:31; padding:12px; box-shadow:0 30px 70px -30px rgba(0,0,0,.6); animation:pop .16s ease-out; }
+  @keyframes pop { from { transform:translate(-50%, -8px); opacity:0; } }
+  .finder label.find { border:0; box-shadow:none; font-size:18px; } .finder label.find input { font-size:18px; min-width:0; width:100%; }
+  .fshade { z-index:30 !important; } .fres { display:grid; gap:2px; margin-top:6px; max-height:56vh; overflow-y:auto; } .fres p { padding:8px 12px; margin:0; }
+  .fres button { display:grid; grid-template-columns:1fr auto; gap:0 12px; text-align:left; background:none; border:0; border-radius:10px; padding:9px 12px; cursor:pointer; }
+  .fres button span { color:var(--mute); font-size:14px; } .fres button small { grid-column:2; grid-row:1 / 3; align-self:center; color:var(--mute); font-size:12.5px; text-align:right; }
+  .fres button.on, .fres button:hover { background:var(--brand-soft); }
+  @media (max-width:900px) {
+    .rail { background:var(--navy); padding:8px 14px; } .rail nav button { border-radius:10px; } .findbtn { display:none; } .rail nav button.on::before, .rail nav button.on::after { display:none; }
+    .outcomes.big { grid-template-columns:repeat(2, minmax(0, 1fr)); } .dial { font-size:26px; } .callcard { padding:18px 16px 14px; } label.find input { min-width:0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .callcard, .finder, .drawer.in { animation:none !important; } ::view-transition-old(root), ::view-transition-new(root) { animation:none; } }
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="drawer"></div>
+<div id="stage"></div>
+<div id="finder"></div>
 <div id="tip" role="status"></div>
 <script>
 "use strict";
@@ -237,6 +326,10 @@ async function rpc(fn, args, more) {
 
 /* ---------------------------------------------------------------- pictures (all drawn for PawDesk) */
 const ICONS = {
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  multi: '<g fill="currentColor" stroke="none"><ellipse cx="7" cy="9" rx="1.900" ry="2.600"/><ellipse cx="11" cy="6" rx="1.900" ry="2.700"/><ellipse cx="15.500" cy="6.700" rx="1.900" ry="2.700"/><ellipse cx="18.500" cy="11" rx="1.800" ry="2.400"/><path d="M12 11c3 0 5.500 3.500 5.500 6 0 2-1.500 2.800-3 2.500-1.700-.400-3-.400-4.700 0C8 19.900 6.700 18.800 7 17c.400-2.800 2.200-6 5-6z"/></g>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   board: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/>',
   live: '<path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.500-2.500L20 15v4a1.500 1.500 0 0 1-1.700 1.500A16 16 0 0 1 3.500 5.700 1.500 1.500 0 0 1 5 4zM15 4a5 5 0 0 1 5 5"/>',
@@ -367,6 +460,8 @@ function safeRender() {
 document.addEventListener("focusout", () => setTimeout(() => { if (pending) { pending = false; safeRender(); } }, 300));
 
 /* ---------------------------------------------------------------- shell */
+// page changes cross-fade where the browser can (Chrome, Edge)
+const smooth = fn => document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches ? document.startViewTransition(fn) : fn();
 function render() {
   if (!S.board) return;
   const b = S.board, lead = isLead();
@@ -378,6 +473,7 @@ function render() {
   $("#app").innerHTML = `<div class="shell">
     <aside class="rail">
       <img class="logo" src="/logo.png" alt="Sanchu Animal Hospital"><div class="name">PawDesk</div>
+      <button class="findbtn" id="findbtn">${icon("search")}<span>Find a client</span><kbd>Ctrl K</kbd></button>
       <nav>${tabs.map(([k, v]) => { const on = S.tab === k || (k === "board" && inLab); return `<button data-tab="${k}" class="${on ? "on" : ""}" ${on ? 'aria-current="page"' : ""}>${icon(k)}${v}${count[k] != null ? `<em>${num(count[k])}</em>` : ""}</button>`; }).join("")}</nav>
       <div class="me"><b>${esc(S.me.name)}</b><span>${lead ? "Team lead" : (S.me.units && S.me.units.length ? esc(S.me.units.map(title).join(", ")) : "All units")}</span><div><button class="ghost" id="out">Sign out</button></div></div>
     </aside>
@@ -387,8 +483,8 @@ function render() {
       ${S.tab === "home" ? homePage() : isList() ? listPage() : S.tab === "team" ? team() : S.tab === "agents" ? agentsPage() : board()}</main></div>`;
   if (same) scrollTo(0, y); else scrollTo(0, 0);
   showTip(null);
-  $$("[data-tab]").forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.msg = null; if (S.tab === "home") loadCalling(); if (isList()) openList(S.tab, ""); if (S.tab === "agents" && !S.agents) loadAgents(); render(); });
-  $("#out").onclick = logout;
+  $$("[data-tab]").forEach(el => el.onclick = () => smooth(() => { S.tab = el.dataset.tab; S.msg = null; if (S.tab === "home") loadCalling(); if (isList()) openList(S.tab, ""); if (S.tab === "agents" && !S.agents) loadAgents(); render(); }));
+  $("#out").onclick = logout; $("#findbtn").onclick = openFinder;
   if (S.tab === "home") wireHome(); else if (isList()) wireList(); else if (S.tab === "board") wireBoard(); else if (S.tab === "agents") wireAgents(); else if (S.tab === "team") wireTeam();
 }
 
@@ -844,7 +940,7 @@ function localList(f) {
   want.sort((a, b) => a.called - b.called || b.cb - a.cb || (a.due || "9") .localeCompare(b.due || "9") || b.score - a.score || (a.r.phone < b.r.phone ? -1 : 1));
   return { today, vetbuddy_to: D.vb, types, buckets, kinds, all, units: Object.keys(units).sort().map(u => ({ unit: u, n: units[u] })),
     match: hit.length, match_called: hit.filter(h => h.called).length, cb_due: hit.filter(h => h.cb).length, shown: want.length,
-    rows: want.slice(f.page * 200, f.page * 200 + 200).map(h => { const rs = h.r.reasons.filter(inUnit);
+    rows: (f.all ? want : want.slice(f.page * 200, f.page * 200 + 200)).map(h => { const rs = h.r.reasons.filter(inUnit);
       return { ...h.r, reasons: rs, called: h.called, note: h.note, pets: [...new Set(rs.map(x => x.pet).filter(Boolean))].sort().join(", "), today: calls[h.r.phone] || [], backend: D.backend[h.r.phone], next_appt: D.appts[h.r.phone] }; }) };
 }
 // until the day is loaded, answers come from the database and are kept for a minute
@@ -894,32 +990,38 @@ function listPage() {
   const card = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}" aria-pressed="${f.type === k}"><span class="hd"><b style="color:var(--ink)">${num(x && x.n)}</b>${icon(k || "live")}</span>${name}<span class="meter"><i style="width:${x && x.n ? 100 * x.called / x.n : 0}%"></i></span><small>${D.full ? num(x && x.called) : "…"} called today</small></button>`;
   const cnt = n => S.busy ? "…" : num(n);
   const seg = (k, v) => `<button data-lshow="${k}" class="${f.show === k ? "on" : ""}">${v}</button>`;
+  const todo = d.match - d.match_called, nf = [f.dfrom || f.dto, !blank(f.cmin) || !blank(f.cmax), f.note].filter(Boolean).length, open = S.moreF || nf;
+  const tab = (k, name, x) => `<button data-type="${k}" class="${f.type === k ? "on" : ""}" aria-pressed="${f.type === k}"><span class="ft">${icon(k || "live")}<span>${name}</span></span><b>${num(x && x.n)}</b><small>${D.full ? `${num(x && x.called)} called today` : "&nbsp;"}</small></button>`;
   return `
-    <h2>${dump ? "Dump" : "Sanchu Connect"}</h2>
+    <div class="lhead"><div><h2>${dump ? "Dump" : "Sanchu Connect"}</h2><div class="mute">${dump ? "Called before, not come yet" : "Clients to call today, one list per reason"}</div></div>
+      <div class="acts"><label class="find">${icon("search")}<input type="search" id="lq" placeholder="Search pet, parent or phone" value="${esc(f.q)}"></label>
+        <button class="callbtn" id="startcall" ${todo > 0 && !S.busy ? "" : "disabled"}>${icon("live")}<span>Start calling<small>${S.busy ? "…" : D.full ? `${num(todo)} not called today` : `${num(d.match)} in this list`}</small></span></button></div></div>
     ${S.listErr ? `<div class="warn">Could not refresh: ${esc(S.listErr)}. This is the last list.</div>` : ""}
     ${d.runo && d.runo.error ? `<div class="warn">${esc(d.runo.error)}. Today's calls may be missing.</div>` : ""}
-    <div class="lists">${isLead() ? card("", "All clients", d.all) : ""}${myTypes().map(([k, v]) => card(k, v, d.types[k])).join("")}</div>
+    <div class="lists folders" role="tablist">${isLead() ? tab("", "All clients", d.all) : ""}${myTypes().map(([k, v]) => tab(k, v, d.types[k])).join("")}</div>
+    <section class="sheet">
     ${KINDS[f.type] && d.kinds && d.kinds[f.type] ? `<div class="split" role="group" aria-label="Split">${[["", "All", d.types[f.type] && d.types[f.type].n]].concat(KINDS[f.type].map(([k, v]) => [k, v, d.kinds[f.type][k] || 0])).map(([k, v, n]) => `<button data-kind="${k}" class="${f.kind === k ? "on" : ""}" aria-pressed="${f.kind === k}"><b>${num(n)}</b>${v}</button>`).join("")}</div>` : ""}
     <div class="bar">
-      <div class="seg">${seg("all", `All (${cnt(d.match)})`)}${seg("red", `Not called today (${D.full ? cnt(d.match - d.match_called) : "…"})`)}${seg("green", `Called today (${D.full ? cnt(d.match_called) : "…"})`)}${seg("cb", `Call back due (${cnt(d.cb_due)})`)}</div>
+      <div class="seg">${seg("all", `All <em>${cnt(d.match)}</em>`)}${seg("red", `Not called today <em>${D.full ? cnt(d.match - d.match_called) : "…"}</em>`)}${seg("green", `Called today <em>${D.full ? cnt(d.match_called) : "…"}</em>`)}${seg("cb", `Call back due <em>${cnt(d.cb_due)}</em>`)}</div>
       ${f.type === "churned" ? `<label>Last visit <select id="lbucket"><option value="">All</option>${BUCKETS.map(([k, v]) => `<option value="${k}" ${f.bucket === k ? "selected" : ""}>${v} (${num(d.buckets[k])})</option>`).join("")}</select></label>` : ""}
       ${d.units.length > 1 || f.unit ? `<label>Unit <select id="lunit"><option value="">All units</option>${d.units.map(u => `<option value="${esc(u.unit)}" ${f.unit === u.unit ? "selected" : ""}>${esc(title(u.unit))} (${num(u.n)})</option>`).join("")}</select></label>` : ""}
+      <button class="ghost morebtn ${open ? "on" : ""}" id="moref" aria-expanded="${!!open}">${icon("filter")}More filters${nf ? ` <em>${nf}</em>` : ""}</button>
+      <span class="count"><button class="link" id="lrefresh" title="Read Runo calls now">↻</button> Runo checked ${esc(S.runo.checked || (d.runo ? d.runo.checked : "—"))}</span>
+    </div>
+    ${open ? `<div class="bar more">
       <div class="datef"><span>${esc(DATE_NAME[f.type] || "Date")}</span><label>from <input type="date" id="ld1" value="${esc(f.dfrom)}" min="2019-01-01"></label><label>to <input type="date" id="ld2" value="${esc(f.dto)}" min="2019-01-01"></label>${f.dfrom || f.dto ? `<button class="link" id="ldx">Clear</button>` : ""}</div>
       ${cameBar("lc", f.cmin, f.cmax)}
-      ${isLead() && S.ov ? noteBar("ln", f.note, f.nfrom, f.nto, d.today) : ""}
-      <input type="search" id="lq" placeholder="Search pet, parent, phone" value="${esc(f.q)}">
-      <button class="ghost" id="lrefresh">↻ Runo</button>
-      <span class="count">Runo checked ${esc(S.runo.checked || (d.runo ? d.runo.checked : "—"))}</span>
-    </div>
+      ${isLead() && S.ov ? noteBar("ln", f.note, f.nfrom, f.nto, d.today) : ""}</div>` : ""}
     ${S.busy ? `<div class="tw wait" role="status" aria-label="Loading">${"<div><i></i><i></i><i></i></div>".repeat(7)}</div>` : d.rows.length ? `<div class="tw"><table>
       <thead><tr><th>Phone</th><th>Pet / parent</th><th class="hide-m">Unit</th><th>Reason to call</th><th>Runo calls</th><th>Last note</th></tr></thead>
       <tbody>${d.rows.map(r => listRow(r, d.today)).join("")}</tbody></table></div>
-      ${d.shown > 200 ? `<div class="bar" style="margin-top:12px"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
+      ${d.shown > 200 ? `<div class="bar pager"><button class="ghost" data-page="${f.page - 1}" ${f.page ? "" : "disabled"}>Previous</button>
         <span>${num(f.page * 200 + 1)} to ${num(f.page * 200 + d.rows.length)} of ${num(d.shown)}</span><button class="ghost" data-page="${f.page + 1}" ${(f.page + 1) * 200 < d.shown ? "" : "disabled"}>Next</button></div>` : ""}`
     : `<div class="empty">${d.match || f.q || f.type || f.unit || f.note || f.nfrom || f.nto || localOnly(f) ? "Nobody here with these filters." : dump ? "The Dump is empty. Clients who were called but have not come move here every Monday." : "Nobody to call."}</div>`}
+    </section>
     <div class="help">A row turns <b>green</b> and moves down within about 2 minutes of a Runo outgoing call <b>today</b>. Every morning all rows start white again; earlier calls show under Runo calls. A client leaves the morning after their next bill.
       ${dump ? "Calls here count from the day the client moved to the Dump. A new reason, such as a missed appointment, brings them back to Sanchu Connect."
-             : "Each client is on the list that fits best: Churned holds only clients with no other reason to call. Every Monday, clients called last week who have not come move to the Dump. Those not called yet stay; the no-show, vaccine, birthday and other-pet lists start again each month."}</div>`;
+             : "Each client is on the list that fits best: Churned holds only clients with no other reason to call. Every Monday, clients called last week who have not come move to the Dump. Those not called yet stay; the no-show, vaccine, birthday and multiple-pet lists start again each month."}</div>`;
 }
 // the backend team (Corefactor / Call Desk) called this number in the last 7 days: the day only
 function backendCalled(d, today) {
@@ -960,6 +1062,8 @@ function wireList() {
   $$("[data-page]").forEach(el => el.onclick = async () => { S.L.page = +el.dataset.page; await loadList(); scrollTo(0, 0); });
   $("#lq").oninput = e => { S.L.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => set({}), 350); };
   $("#lrefresh").onclick = async () => { kept.clear(); await loadRuno(); loadList(); };
+  $("#moref").onclick = () => { S.moreF = !S.moreF; render(); };
+  if ($("#startcall")) $("#startcall").onclick = startCalling;
   $$(".lists [data-type]").forEach(el => el.onpointerenter = () => D.full || askList({ ...S.L, type: el.dataset.type, bucket: "", kind: "", page: 0 }));     // starts loading before the click
   $$("tr[data-phone]").forEach(el => el.onclick = e => { if (!e.target.closest("a")) openContact(el.dataset.phone); });
 }
@@ -1029,6 +1133,131 @@ function drawContact() {
   };
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && S.contact) closeContact(); });
+
+/* ---------------------------------------------------------------- calling mode (23 Dec 2026)
+   One client at a time from the list on screen (not called today, in the list's order): call, pick what happened, save, next. */
+function startCalling() {
+  const f = { ...S.L, show: "red", page: 0, all: true };
+  const rows = D.full ? localList(f).rows : (S.list ? S.list.rows.filter(r => !r.called) : []);
+  if (!rows.length) return;
+  const name = f.type ? TYPE_NAME[f.type] : "All clients";
+  if (document.activeElement) document.activeElement.blur();          // Enter must not press the button behind the card
+  S.call = { rows, i: 0, name, done: 0, nf: { outcome: "", date: "", text: "" }, msg: null, dir: 1 };
+  drawCall(); callDetail();
+}
+function callRow() { const c = S.call; return c && c.rows[c.i]; }
+async function callDetail() {
+  const r = callRow(); if (!r) return;
+  if (!contacts.get(r.phone)) { try { contacts.set(r.phone, await rpc("pd_contact", { p_phone: r.phone })); } catch (e) { /* the card works without it */ } }
+  if (callRow() === r) drawCall(false);
+  const n = S.call && S.call.rows[S.call.i + 1];          // the next client loads in the background
+  if (n && !contacts.get(n.phone)) rpc("pd_contact", { p_phone: n.phone }).then(x => contacts.set(n.phone, x), () => {});
+}
+function moveCall(step) {
+  const c = S.call; if (!c) return;
+  const i = c.i + step; if (i < 0) return;
+  if (i >= c.rows.length) { c.i = c.rows.length; c.nf = { outcome: "", date: "", text: "" }; drawCall(); return; }
+  c.i = i; c.dir = step; c.nf = { outcome: "", date: "", text: "" }; c.msg = null; drawCall(); callDetail();
+}
+function closeCall() { S.call = null; $("#stage").innerHTML = ""; if (isList()) loadList(true); }
+async function saveCall() {
+  const c = S.call, r = callRow(); if (!c || !r || !c.nf.outcome || c.saving) return;
+  c.saving = true; drawCall(false);
+  try {
+    await rpc("pd_note_save", { p_phone: r.phone, p_outcome: c.nf.outcome, p_callback: NEEDS_DATE.includes(c.nf.outcome) && c.nf.date ? c.nf.date : null, p_note: c.nf.text || null });
+    D.notes[r.phone] = { outcome: c.nf.outcome, callback_date: NEEDS_DATE.includes(c.nf.outcome) ? c.nf.date || null : null, note: c.nf.text || null, by: S.me.name, at: new Date().toISOString() };
+    contacts.delete(r.phone); c.done++; c.saving = false; moveCall(1);
+  } catch (e) { c.saving = false; c.msg = { err: e.message }; drawCall(false); }
+}
+function drawCall(anim = true) {
+  const c = S.call, el = $("#stage"); if (!c) { el.innerHTML = ""; return; }
+  const today = S.board.today, r = callRow(), total = c.rows.length, pct = Math.round(100 * Math.min(c.i, total) / total);
+  const head = `<header class="sthead"><div class="prog"><b>Calling · ${esc(c.name)}</b><span>${r ? `${num(c.i + 1)} of ${num(total)}` : `${num(total)} of ${num(total)}`} · ${num(c.done)} note${c.done === 1 ? "" : "s"} saved</span><span class="track"><i style="width:${pct}%"></i></span></div>
+      <span class="keys hide-m"><kbd>←</kbd><kbd>→</kbd> move · <kbd>1</kbd>–<kbd>8</kbd> outcome · <kbd>Enter</kbd> save · <kbd>Esc</kbd> close</span><button class="ghost" id="callx">Close</button></header>`;
+  if (!r) { el.innerHTML = `<div class="stage" role="dialog" aria-label="Calling">${head}<article class="callcard done"><h3>That's the whole list</h3><p>${num(c.done)} notes saved from ${num(total)} clients. Rows turn green as Runo records the calls.</p><button class="primary" id="callx2">Back to the list</button></article></div>`;
+    $("#callx").onclick = closeCall; $("#callx2").onclick = closeCall; return; }
+  const d = contacts.get(r.phone), f = c.nf, live = (S.runo.calls && S.runo.calls[r.phone]) || [], note = D.notes[r.phone] || r.note;
+  const pets = d && d.pets && d.pets.length ? d.pets : (r.pets || "").split(", ").filter(Boolean).map(n => ({ name: n }));
+  const ph = String(r.phone).replace(/^(\d{5})(\d{5})$/, "$1 $2");
+  el.innerHTML = `<div class="stage" role="dialog" aria-label="Calling">${head}
+    <article class="callcard ${anim ? (c.dir < 0 ? "from-l" : "from-r") : ""}">
+      <div class="who">
+        <div class="tel"><a href="tel:${esc(r.phone)}" class="dial">${icon("live")}<span>${esc(ph)}</span></a><button class="ghost" id="callcopy" title="Copy the number">${icon("copy")}Copy</button></div>
+        <h3>${esc(title(r.client_name) || "Parent not named")}</h3>
+        <div class="meta">${esc(title(r.unit))}${r.place ? ` · ${esc(title(r.place))} client` : ""} · ${r.visits ? (r.visits === 1 ? "came once" : `came ${num(r.visits)} times`) : "visits not known"}${d && d.spend ? ` · ${rs(d.spend)} so far` : ""}${d && d.last ? ` · last bill ${esc(fullDate(d.last))}` : ""}</div>
+        <div class="tags">${pets.map(p => `<span class="tag"><i>${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</i>${esc(title(p.name))}${p.breed ? `<small>${esc(title(p.breed))}</small>` : ""}</span>`).join("")}</div>
+      </div>
+      <div class="whyc">${r.reasons.map(x => `<div class="${x.type === S.L.type ? "lead" : ""}"><span class="ico k-${x.type}">${icon(x.type)}</span><div><b>${esc(TYPE_NAME[x.type] || x.type)}</b>${x.kind ? ` <span class="pill b">${esc(kindName(x.type, x.kind))}</span>` : ""}${x.pet && (x.type === "birthday" || x.type === "vaccine" || x.type === "multi") ? ` · ${esc(title(x.pet))}` : ""}<div>${esc(x.reason)}</div></div></div>`).join("")}</div>
+      <div class="facts">
+        ${live.length ? live.map(k => `<span class="pill ${k.ok ? "g" : ""}">Runo today ${esc(k.t)} · ${esc(k.by)} · ${k.ok ? `answered ${k.secs} s` : "not answered"}</span>`).join("") : `<span class="pill">Not called today</span>`}
+        ${backendCalled(r.backend, today)}
+        ${r.next_appt ? `<span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span>` : ""}
+        ${note ? `<span class="pill">Last note: ${esc(note.outcome)}${note.callback_date ? " · " + esc(fmtDate(note.callback_date)) : ""} — ${esc(note.by || "")}, ${esc(fmtWhen(note.at, today))}</span>` : ""}
+        ${r.calls_n ? `<span class="mute">${r.calls_n} earlier call${r.calls_n > 1 ? "s" : ""}, ${r.answered_n} answered</span>` : ""}
+      </div>
+      <div class="outcomes big" role="group" aria-label="What happened">${OUTCOMES.map((o, k) => `<button type="button" data-callout="${esc(o)}" class="${f.outcome === o ? "on" : ""}"><kbd>${k + 1}</kbd>${esc(o)}</button>`).join("")}</div>
+      <div class="noterow">${NEEDS_DATE.includes(f.outcome) ? `<label>${f.outcome === "Will visit" ? "Visit on" : "Call back on"} <input type="date" id="calldate" value="${esc(f.date)}" min="${esc(today)}"></label>` : ""}
+        <textarea id="calltext" placeholder="Note (optional)" maxlength="1000">${esc(f.text)}</textarea></div>
+      ${c.msg && c.msg.err ? `<div class="err">Could not save: ${esc(c.msg.err)}</div>` : ""}
+      <footer><button class="ghost" id="callprev" ${c.i ? "" : "disabled"}>← Previous</button><button class="link" id="callfull">Full history</button>
+        <span class="sp"></span><button class="ghost" id="callskip">Skip →</button><button class="primary" id="callsave" ${f.outcome && !c.saving ? "" : "disabled"}>${c.saving ? "Saving…" : "Save and next"}</button></footer>
+    </article></div>`;
+  $("#callx").onclick = closeCall; $("#callprev").onclick = () => moveCall(-1); $("#callskip").onclick = () => moveCall(1); $("#callsave").onclick = saveCall;
+  $("#callfull").onclick = () => openContact(r.phone);
+  $("#callcopy").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(r.phone); $("#callcopy").lastChild.textContent = "Copied"; };
+  $$("[data-callout]").forEach(b => b.onclick = () => { f.outcome = b.dataset.callout; drawCall(false); });
+  if ($("#calldate")) $("#calldate").onchange = e => f.date = e.target.value;
+  $("#calltext").oninput = e => f.text = e.target.value;
+}
+/* find any client: Ctrl+K or / */
+function openFinder() { S.find = { q: "", i: 0 }; drawFinder(); }
+function closeFinder() { S.find = null; $("#finder").innerHTML = ""; }
+function finderHits(q) {
+  q = q.trim().toLowerCase(); if (q.length < 2) return [];
+  const out = [], seen = new Set();
+  for (const r of D.rows || []) {
+    if (out.length >= 12) break;
+    const pets = r.reasons.map(x => x.pet).filter(Boolean).join(", ");
+    if (`${r.phone} ${r.client_name || ""} ${pets}`.toLowerCase().includes(q) && !seen.has(r.phone)) { seen.add(r.phone); out.push({ phone: r.phone, who: title(r.client_name), pets: title(pets), where: (r.state === "dump" ? "Dump · " : "") + r.reasons.map(x => TYPE_NAME[x.type]).filter((v, i, a) => a.indexOf(v) === i).join(", "), unit: r.unit }); }
+  }
+  for (const r of (S.board && S.board.rows) || []) {
+    if (out.length >= 12) break;
+    if (r.phone && `${r.phone} ${r.client_name || ""} ${r.pet_name || ""}`.toLowerCase().includes(q) && !seen.has(r.phone)) { seen.add(r.phone); out.push({ phone: r.phone, who: title(r.client_name), pets: title(r.pet_name), where: "Lab Desk", unit: r.unit }); }
+  }
+  return out;
+}
+function drawFinder() {
+  const F = S.find, hits = finderHits(F.q); F.i = Math.min(F.i, Math.max(hits.length - 1, 0));
+  const keep = $("#fq") && document.activeElement === $("#fq");
+  $("#finder").innerHTML = `<div class="shade fshade"></div><div class="finder" role="dialog" aria-label="Find a client">
+    <label class="find">${icon("search")}<input id="fq" placeholder="Phone, parent or pet name" value="${esc(F.q)}" autocomplete="off"></label>
+    <div class="fres">${hits.map((h, k) => `<button data-fphone="${esc(h.phone)}" class="${k === F.i ? "on" : ""}"><b>${esc(h.pets || "Pet not named")}</b><span>${esc(h.who || "")} · ${esc(h.phone)}</span><small>${esc(h.where)} · ${esc(title(h.unit))}</small></button>`).join("")
+      || `<p class="mute">${F.q.trim().length < 2 ? (D.full ? "Type at least 2 letters or digits." : "The day's lists are still loading…") : "Nobody found on today's lists."}</p>`}</div></div>`;
+  const inp = $("#fq"); inp.focus(); inp.setSelectionRange(F.q.length, F.q.length);
+  inp.oninput = e => { F.q = e.target.value; F.i = 0; drawFinder(); };
+  $(".fshade").onclick = closeFinder;
+  $$("[data-fphone]").forEach(b => b.onclick = () => { closeFinder(); openContact(b.dataset.fphone); });
+}
+document.addEventListener("keydown", e => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((document.activeElement || {}).tagName);
+  if (S.find) {
+    const hits = $$("[data-fphone]");
+    if (e.key === "Escape") { closeFinder(); e.preventDefault(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { S.find.i = Math.max(0, Math.min(hits.length - 1, S.find.i + (e.key === "ArrowDown" ? 1 : -1))); drawFinder(); e.preventDefault(); }
+    else if (e.key === "Enter" && hits[S.find.i]) { const ph = hits[S.find.i].dataset.fphone; closeFinder(); openContact(ph); e.preventDefault(); }
+    return;
+  }
+  if (!S.board) return;
+  if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openFinder(); return; }
+  if (!S.call || S.contact) return;
+  if (e.key === "Escape") { closeCall(); return; }
+  if (typing) { if (e.key === "Enter" && e.ctrlKey) saveCall(); return; }
+  if (e.key === "ArrowRight") moveCall(1); else if (e.key === "ArrowLeft") moveCall(-1);
+  else if (e.key === "Enter") { e.preventDefault(); saveCall(); }
+  else if (/^[1-8]$/.test(e.key) && OUTCOMES[+e.key - 1]) { S.call.nf.outcome = OUTCOMES[+e.key - 1]; drawCall(false); }
+});
+// today's calls arrive every 2 minutes: the open card shows them
+setInterval(() => { if (S.call && !S.call.saving && !["INPUT", "TEXTAREA"].includes((document.activeElement || {}).tagName)) drawCall(false); }, 30000);
 
 /* ---------------------------------------------------------------- team (leads) */
 function team() {
