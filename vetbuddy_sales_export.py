@@ -606,7 +606,12 @@ def push_gsheet(local_master: Path, month: tuple = None) -> bool:
                 return int(v)
             return v
         _gs_call({"action": "begin", "rows": len(rows), "cols": len(header), "header": header})
+        budget = float(os.environ.get("GSHEET_BUDGET_S", "1200"))     # 23 Dec 2026: never let the copy hold up the job for long
         for i in range(start, len(rows), GSHEET_CHUNK):
+            if time.time() - t0 > budget:
+                log.warning("Google Sheet copy stopped after %.0f s at row %d of %d (Google is slow); the next run sends the rest",
+                            time.time() - t0, i, len(rows))
+                return False
             t1 = time.time()
             part = [[cell(v) for v in r] for r in rows[i:i + GSHEET_CHUNK]]
             _gs_call({"action": "rows", "start": i, "data": part})
@@ -687,7 +692,16 @@ def main() -> int:
         log.error("SharePoint upload FAILED")
         status = 1
 
-    # 4. master workbook. SharePoint refuses to replace it while it is open anywhere (desktop Excel with AutoSave
+    # 4. Supabase database (Teams bot, Call Desk, PawDesk). 23 Dec 2026: BEFORE the master - the master's Google Sheet
+    #    copy can take over an hour and the 60-minute job limit then stopped the run before the database was loaded.
+    if vetbuddy_sql.ENABLED:
+        if not retry("Database load", lambda: vetbuddy_sql.replace_month(rows, month, d_from, d_to), 3, 60):
+            log.error("Database load FAILED (yesterday's data is still in the database)")
+            status = 1
+    else:
+        log.info("Database step skipped (SUPABASE_DB_URL not set)")
+
+    # 5. master workbook. SharePoint refuses to replace it while it is open anywhere (desktop Excel with AutoSave
     #    keeps it locked even in the background). 7 Dec 2026: 3 tries (~6 min), then the job carries on and is NOT
     #    marked failed - the 11:47 PM run (--archive) updates the master from the day's file when nobody has it open.
     if SP_ENABLED and SP_MASTER_PATH:
@@ -696,14 +710,6 @@ def main() -> int:
                         "11:47 PM from %s/%s (close the master in Excel by then).", SP_FOLDER, out.name)
     elif SP_ENABLED:
         log.warning("Master NOT updated: SP_MASTER_PATH is not set")
-
-    # 5. Supabase database for the Teams bot
-    if vetbuddy_sql.ENABLED:
-        if not retry("Database load", lambda: vetbuddy_sql.replace_month(rows, month, d_from, d_to), 3, 60):
-            log.error("Database load FAILED (yesterday's data is still in the database)")
-            status = 1
-    else:
-        log.info("Database step skipped (SUPABASE_DB_URL not set)")
 
     # 6. Gofrugal pharmacy: .xlsx -> SharePoint "Gofrugal Upload", rows -> database
     return max(status, gofrugal_step(d_from, d_to))
