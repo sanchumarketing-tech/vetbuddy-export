@@ -13,10 +13,11 @@ import time
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(__file__))
-from _runo import IST, load_today, phone10  # noqa: E402
+from _runo import IST, calling, load_today, phone10  # noqa: E402
 from _supabase import call_rpc, read_cookie, read_json, send  # noqa: E402
 
 _mine = {}                   # (token, day) -> {phone: may this person see it}
+_units = {}                  # token -> an agent's units
 _seen_tokens = {}            # token -> (time checked, is a team lead) (saves a database call on every refresh)
 
 
@@ -30,6 +31,7 @@ def signed_in(token):
         return None
     me = json.loads(raw)
     lead = isinstance(me, dict) and me.get("role") == "lead"
+    _units[token] = [str(u).upper() for u in (me.get("units") or [])] if isinstance(me, dict) else []
     _seen_tokens[token] = (time.time(), lead)
     return lead
 
@@ -55,6 +57,9 @@ class handler(BaseHTTPRequestHandler):
         if lead is None:
             return send(self, 401, {"message": "signed out"})
         body = read_json(self, limit=200_000)
+        if body.get("calling"):                      # Home: today's calls by Runo line, live (an agent sees their units only)
+            units = None if lead or not _units.get(token) else set(_units[token])
+            return send(self, 200, calling(units, hours=bool(lead)))
         phones = body.get("phones") or []
         c = load_today()
         if body.get("all"):
