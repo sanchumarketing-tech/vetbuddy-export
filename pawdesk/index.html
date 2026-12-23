@@ -274,6 +274,20 @@
   .noterow { display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap; } .noterow label { color:var(--mute); display:flex; gap:6px; align-items:center; } .noterow textarea { flex:1; min-width:260px; min-height:46px; resize:vertical; }
   .callcard footer { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding-top:14px; } .callcard footer .sp { flex:1; }
   .callcard footer .primary { padding:10px 22px; font-size:16px; }
+  .idp { display:inline-block; font-size:12.5px; font-weight:500; background:var(--brand-soft); color:var(--navy); border-radius:7px; padding:1px 8px; vertical-align:middle; white-space:nowrap; } .idp b { font-weight:700; font-variant-numeric:tabular-nums; }
+  .drawer .head .idp { background:rgba(255,255,255,.14); color:#fff; margin:4px 0 2px; }
+  /* the logo greets every page change: a heartbeat, a pulse line and a shine */
+  .logowrap { position:relative; display:block; overflow:hidden; border-radius:14px; margin:0 12px 4px 0; background:#fff; }
+  .rail .logowrap .logo { width:100%; margin:0; display:block; border-radius:0; }
+  .logowrap .ecg { position:absolute; left:6px; right:6px; bottom:3px; width:calc(100% - 12px); height:14px; opacity:0; fill:none; stroke:var(--pink); stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .logowrap .ecg path { stroke-dasharray:1; stroke-dashoffset:1; }
+  .logowrap.play .logo { animation:beat .8s ease-out; transform-origin:30% 50%; }
+  .logowrap.play .ecg { animation:ecgfade 1.3s ease-out; } .logowrap.play .ecg path { animation:ecgdraw 1.1s ease-out forwards; }
+  .logowrap.play::after { content:""; position:absolute; inset:0; background:linear-gradient(100deg, transparent 35%, rgba(255,255,255,.8) 50%, transparent 65%); transform:translateX(-120%); animation:shine .9s .15s ease-out forwards; pointer-events:none; }
+  @keyframes beat { 0% { transform:scale(1); } 14% { transform:scale(1.07); } 28% { transform:scale(.98); } 42% { transform:scale(1.05); } 70%, 100% { transform:scale(1); } }
+  @keyframes ecgdraw { to { stroke-dashoffset:0; } } @keyframes ecgfade { 0%, 70% { opacity:1; } 100% { opacity:0; } } @keyframes shine { to { transform:translateX(120%); } }
+  @media (prefers-reduced-motion: reduce) { .logowrap.play .logo, .logowrap.play .ecg, .logowrap.play::after { animation:none; } }
+  @media (max-width:900px) { .logowrap { width:104px; margin:0; flex:none; } }
   .finder { position:fixed; top:12vh; left:50%; transform:translateX(-50%); width:min(620px, calc(100vw - 24px)); background:#fff; border-radius:18px; z-index:31; padding:12px; box-shadow:0 30px 70px -30px rgba(0,0,0,.6); animation:pop .16s ease-out; }
   @keyframes pop { from { transform:translate(-50%, -8px); opacity:0; } }
   .finder label.find { border:0; box-shadow:none; font-size:18px; } .finder label.find input { font-size:18px; min-width:0; width:100%; }
@@ -312,6 +326,10 @@ function fmtDate(d) { if (!d) return ""; return new Date(String(d).slice(0, 10) 
 function fmtTime(t) { if (!t) return ""; return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); }
 function fmtWhen(t, today) { if (!t) return ""; const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); return d === today ? fmtTime(t) : fmtDate(d) + " " + fmtTime(t); }
 function daysSince(d, today) { return Math.round((new Date(today + "T00:00:00") - new Date(String(d).slice(0, 10) + "T00:00:00")) / 864e5); }
+// VetBuddy writes the client ID after the name: "Nisha Am (15888)" (23 Dec 2026)
+const clientId = (...names) => { for (const n of names) { const m = /\((\d+)\)\s*$/.exec(String(n || "")); if (m) return m[1]; } return ""; };
+const plainName = n => String(n || "").replace(/\s*\(\d+\)\s*$/, "");
+const idPill = (k, v) => v ? `<span class="idp">${k} <b>${esc(v)}</b></span>` : "";
 function title(s) { if (/UNMAPPED/.test(s)) return "Unit not recorded"; return String(s || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); }
 const came = n => n ? `<div class="came">Came ${n === 1 ? "once" : Number(n).toLocaleString("en-IN") + " times"}</div>` : "";
 const isLead = () => S.me && S.me.role === "lead";
@@ -472,7 +490,7 @@ function render() {
   const y = scrollY, same = S.lastTab === S.tab; S.lastTab = S.tab;
   $("#app").innerHTML = `<div class="shell">
     <aside class="rail">
-      <img class="logo" src="/logo.png" alt="Sanchu Animal Hospital"><div class="name">PawDesk</div>
+      <span class="logowrap ${same ? "" : "play"}"><img class="logo" src="/logo.png" alt="Sanchu Animal Hospital"><svg class="ecg" viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M0 12H62l6-9 7 16 7-14 5 7H118l5-6 5 10 4-4H200"/></svg></span><div class="name">PawDesk</div>
       <button class="findbtn" id="findbtn">${icon("search")}<span>Find a client</span><kbd>Ctrl K</kbd></button>
       <nav>${tabs.map(([k, v]) => { const on = S.tab === k || (k === "board" && inLab); return `<button data-tab="${k}" class="${on ? "on" : ""}" ${on ? 'aria-current="page"' : ""}>${icon(k)}${v}${count[k] != null ? `<em>${num(count[k])}</em>` : ""}</button>`; }).join("")}</nav>
       <div class="me"><b>${esc(S.me.name)}</b><span>${lead ? "Team lead" : (S.me.units && S.me.units.length ? esc(S.me.units.map(title).join(", ")) : "All units")}</span><div><button class="ghost" id="out">Sign out</button></div></div>
@@ -1036,7 +1054,7 @@ function listRow(r, today) {
     + (r.calls_n ? `<div class="mute">${r.calls_n} earlier · ${r.answered_n} answered, last ${esc(fmtDate(r.last_call_at))}${r.last_call_by ? " " + esc(r.last_call_by) : ""}</div>` : "");
   return `<tr class="click ${r.called ? "green" : ""}" data-phone="${esc(r.phone)}">
     <td class="phone"><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></td>
-    <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(r.client_name))}</div>${came(r.visits)}</td>
+    <td><button class="link petname">${esc(title(r.pets) || "Pet not named")}</button><div class="mute">${esc(title(plainName(r.client_name)))}${clientId(r.client_name) ? ` · Client ID ${esc(clientId(r.client_name))}` : ""}</div>${came(r.visits)}</td>
     <td class="hide-m">${esc(title(r.unit))}${r.place ? `<div><span class="pill new">${esc(title(r.place))}</span></div>` : ""}</td>
     <td class="why">${why.map(x => `<div>${icon(x.type)}<span><b>${esc(TYPE_NAME[x.type])}</b>${x.kind ? ` <span class="pill b">${esc(kindName(x.type, x.kind))}</span>` : ""}${x.type === "birthday" || x.type === "vaccine" ? ` for ${esc(title(x.pet))}` : ""}<br>${esc(x.reason)}</span></div>`).join("")}
       ${r.next_appt ? `<div><span class="pill new">Appointment on ${esc(fmtDate(r.next_appt))}</span></div>` : ""}</td>
@@ -1086,7 +1104,7 @@ function drawContact() {
   const row = S.list && S.list.rows.find(r => r.phone === c.phone);
   const table = (head, rows, none) => rows.length ? `<div class="tw"><table><thead><tr>${head.map(h => `<th class="${h === "Amount" ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<span class="mute">${none}</span>`;
   el.innerHTML = `<div class="shade"></div><div class="drawer ${old ? "" : "in"}" role="dialog" aria-label="Client details">
-    <div class="head"><div><h2>${esc(title(d && d.client || row && row.client_name) || "Client")}</h2>${d ? `<div class="mute">${esc((row && row.unit ? [title(row.unit) + (row.place ? ` (${title(row.place)} client)` : "")] : d.units.filter(u => !/UNMAPPED/.test(u)).map(title)).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}${d && d.visits ? `<div class="bigcame">${d.visits === 1 ? "Came to our clinics once" : `Came to our clinics ${num(d.visits)} times`}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
+    <div class="head"><div><h2>${esc(title(plainName(d && d.client || row && row.client_name)) || "Client")}</h2>${idPill("Client ID", clientId(d && d.client, row && row.client_name, ((D.rows || []).find(x => x.phone === c.phone) || {}).client_name, (((S.board && S.board.rows) || []).find(x => x.phone === c.phone) || {}).client_name))}${d ? `<div class="mute">${esc((row && row.unit ? [title(row.unit) + (row.place ? ` (${title(row.place)} client)` : "")] : d.units.filter(u => !/UNMAPPED/.test(u)).map(title)).join(", "))}${d.first ? ` · with Sanchu since ${esc(fullDate(d.first))} · last bill ${esc(fullDate(d.last))} · ${rs(d.spend)} so far` : ""}</div>` : ""}${d && d.visits ? `<div class="bigcame">${d.visits === 1 ? "Came to our clinics once" : `Came to our clinics ${num(d.visits)} times`}</div>` : ""}<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>
       <button class="ghost" id="cclose">Close</button></div>
     ${c.err ? `<div class="err">Could not load the details: ${esc(c.err)}</div>` : ""}
     ${!d ? (c.err ? "" : `<div class="empty">Loading…</div>`) : `
@@ -1102,7 +1120,7 @@ function drawContact() {
       <div class="history">${d.notes.map(x => `<div><b>${esc(x.outcome)}</b>${x.callback_date ? " · " + esc(fmtDate(x.callback_date)) : ""} — ${esc(x.by || "")}, ${esc(fmtWhen(x.at, today))}${x.note ? ": " + esc(x.note) : ""}</div>`).join("")}</div>
     </div>
     <h3>Pets (${d.pets.length})</h3>
-    ${d.pets.length ? `<div class="pets">${d.pets.map(p => `<div><span class="ico">${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</span><div><b>${esc(title(p.name))}</b>
+    ${d.pets.length ? `<div class="pets">${d.pets.map(p => `<div><span class="ico">${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</span><div><b>${esc(title(p.name))}</b> ${idPill("Pet ID", p.pet_id)}
       <div class="mute">${esc([p.species, p.breed, p.sex].filter(Boolean).map(title).join(" · "))}</div>
       <div>${[p.dob ? `Born ${fullDate(p.dob)} (${age(p.dob, today)})` : "", p.weight ? Number(p.weight) + " kg" : ""].filter(Boolean).map(esc).join(" · ")}</div>
       <div>Last visit ${esc(fullDate(p.last))} · ${num(p.visits)} visit day${p.visits === 1 ? "" : "s"} · ${rs(p.spend)}</div></div></div>`).join("")}</div>` : `<span class="mute">No pets in VetBuddy bills.</span>`}
@@ -1183,9 +1201,9 @@ function drawCall(anim = true) {
     <article class="callcard ${anim ? (c.dir < 0 ? "from-l" : "from-r") : ""}">
       <div class="who">
         <div class="tel"><a href="tel:${esc(r.phone)}" class="dial">${icon("live")}<span>${esc(ph)}</span></a><button class="ghost" id="callcopy" title="Copy the number">${icon("copy")}Copy</button></div>
-        <h3>${esc(title(r.client_name) || "Parent not named")}</h3>
+        <h3>${esc(title(plainName(r.client_name)) || "Parent not named")} ${idPill("Client ID", clientId(r.client_name, d && d.client))}</h3>
         <div class="meta">${esc(title(r.unit))}${r.place ? ` · ${esc(title(r.place))} client` : ""} · ${r.visits ? (r.visits === 1 ? "came once" : `came ${num(r.visits)} times`) : "visits not known"}${d && d.spend ? ` · ${rs(d.spend)} so far` : ""}${d && d.last ? ` · last bill ${esc(fullDate(d.last))}` : ""}</div>
-        <div class="tags">${pets.map(p => `<span class="tag"><i>${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</i>${esc(title(p.name))}${p.breed ? `<small>${esc(title(p.breed))}</small>` : ""}</span>`).join("")}</div>
+        <div class="tags">${pets.map(p => `<span class="tag"><i>${icon(/cat|feline/i.test(p.species || "") ? "cat" : /dog|canine/i.test(p.species || "") ? "dog" : "otherpet")}</i>${esc(title(p.name))}${p.pet_id ? `<small>ID ${esc(p.pet_id)}</small>` : ""}${p.breed ? `<small>${esc(title(p.breed))}</small>` : ""}</span>`).join("")}</div>
       </div>
       <div class="whyc">${r.reasons.map(x => `<div class="${x.type === S.L.type ? "lead" : ""}"><span class="ico k-${x.type}">${icon(x.type)}</span><div><b>${esc(TYPE_NAME[x.type] || x.type)}</b>${x.kind ? ` <span class="pill b">${esc(kindName(x.type, x.kind))}</span>` : ""}${x.pet && (x.type === "birthday" || x.type === "vaccine" || x.type === "multi") ? ` · ${esc(title(x.pet))}` : ""}<div>${esc(x.reason)}</div></div></div>`).join("")}</div>
       <div class="facts">
@@ -1231,7 +1249,7 @@ function drawFinder() {
   const keep = $("#fq") && document.activeElement === $("#fq");
   $("#finder").innerHTML = `<div class="shade fshade"></div><div class="finder" role="dialog" aria-label="Find a client">
     <label class="find">${icon("search")}<input id="fq" placeholder="Phone, parent or pet name" value="${esc(F.q)}" autocomplete="off"></label>
-    <div class="fres">${hits.map((h, k) => `<button data-fphone="${esc(h.phone)}" class="${k === F.i ? "on" : ""}"><b>${esc(h.pets || "Pet not named")}</b><span>${esc(h.who || "")} · ${esc(h.phone)}</span><small>${esc(h.where)} · ${esc(title(h.unit))}</small></button>`).join("")
+    <div class="fres">${hits.map((h, k) => `<button data-fphone="${esc(h.phone)}" class="${k === F.i ? "on" : ""}"><b>${esc(h.pets || "Pet not named")}</b><span>${esc(plainName(h.who) || "")}${clientId(h.who) ? ` · Client ID ${esc(clientId(h.who))}` : ""} · ${esc(h.phone)}</span><small>${esc(h.where)} · ${esc(title(h.unit))}</small></button>`).join("")
       || `<p class="mute">${F.q.trim().length < 2 ? (D.full ? "Type at least 2 letters or digits." : "The day's lists are still loading…") : "Nobody found on today's lists."}</p>`}</div></div>`;
   const inp = $("#fq"); inp.focus(); inp.setSelectionRange(F.q.length, F.q.length);
   inp.oninput = e => { F.q = e.target.value; F.i = 0; drawFinder(); };
