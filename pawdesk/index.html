@@ -687,7 +687,7 @@ function homePage() {
   const cu = Object.values(lines.reduce((a, l) => { (a[l.unit] = a[l.unit] || { unit: l.unit, ls: [] }).ls.push(l); return a; }, {})).map(u => ({ unit: u.unit, ...sumL(u.ls) })).sort((x, y) => y.out - x.out);
   const ct = sumL(lines), maxC = Math.max(...cu.map(u => u.out), 1);
   const yC = sumL((h.runo && h.runo.lines || []).filter(l => l.unit !== "OTHER" || isLead())), tC = sumL((S.calling && S.calling.lines || []).filter(l => l.unit !== "OTHER" || isLead()));
-  const rf = h.runo && h.runo.from, rt = h.runo && h.runo.to, callWhen = live ? `today, live (Runo checked ${esc((S.calling && S.calling.checked) || "—")})` : rf === rt ? (rf === addDays(h.today, -1) ? "yesterday" : longDate(rf)) : `${longDate(rf)} to ${longDate(rt)}`;
+  const rf = (h.runo && h.runo.from) || addDays(h.today, -1), rt = (h.runo && h.runo.to) || rf, callWhen = live ? `today, live (Runo checked ${esc((S.calling && S.calling.checked) || "—")})` : rf === rt ? (rf === addDays(h.today, -1) ? "yesterday" : longDate(rf)) : `${longDate(rf)} to ${longDate(rt)}`;
   const callSeg = `<div class="seg mini" role="group" aria-label="Which calls"><button data-calls="y" class="${live ? "" : "on"}">${rf === rt && rf === addDays(h.today, -1) ? "Yesterday" : "Chosen dates"}</button><button data-calls="today" class="${live ? "on" : ""}">Today, live</button></div>`;
   // ---- today's appointments, the Lab Desk, Sanchu Connect
   const ap = (h.appts_today || []).slice(), at = ap.reduce((a, u) => { ["n", "came", "waiting", "noshow", "cancelled", "clinical", "nonclinical", "camp"].forEach(k => a[k] = (a[k] || 0) + Number(u[k] || 0)); return a; }, {}), maxAp = Math.max(...ap.map(u => u.n), 1);
@@ -709,6 +709,7 @@ function homePage() {
       ${kpi("board", num(h.todo.lab), "Lab reports to call", `${num(lt.never)} never called · ${num(lt.back)} came back`)}
       ${kpi("live", num(h.todo.connect), "Sanchu Connect", `${num(connT.called)} called · ${num(connT.back)} came back`)}
     </div>
+    ${!h.runo ? `<div class="warn">Yesterday's calls, today's appointments and the Lab Desk figures appear once the database update 79_pawdesk_home_multipets.sql has been run.</div>` : ""}
     ${late ? `<div class="warn">VetBuddy data for yesterday has not come in yet. The latest day is ${esc(fmtDate(h.day))}.</div>` : ""}
     <section class="hero">${FRIENDS}
       <div><div class="cap">Revenue, ${esc(one ? (from === addDays(h.today, -1) ? "yesterday" : longDate(from, { weekday: "long", day: "numeric", month: "short" })) : head.toLowerCase())}</div><div class="big">₹${short(t.revenue)}</div>
