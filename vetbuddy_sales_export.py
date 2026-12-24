@@ -630,7 +630,8 @@ def gsheet_sync_main() -> int:
     h = {"Authorization": f"Bearer {graph_token()}"}
     local = OUTPUT_DIR / "_master_work" / "master_gs.xlsx"
     sp_download_master(h, sp_drive(h, SP_MASTER_SITE_URL, SP_MASTER_LIBRARY), local)
-    ok = push_gsheet(local)
+    m = os.environ.get("GSHEET_MONTH", "").strip()      # 24 Dec 2026: "2026-12" = send only that month's rows (fast)
+    ok = push_gsheet(local, (int(m[:4]), int(m[5:7])) if m else None)
     local.unlink(missing_ok=True)
     return 0 if ok else 1
 

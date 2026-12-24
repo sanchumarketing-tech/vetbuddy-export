@@ -11,6 +11,9 @@ on:
         type: choice
         options: [google_sheet, excel_copy]
         default: google_sheet
+      month:
+        description: "Google Sheet: send only this month's rows, e.g. 2026-12 (empty = all rows, takes hours)"
+        default: ""
 
 concurrency:
   group: master-copy-sync
@@ -43,6 +46,8 @@ jobs:
           SP_MASTER_LIBRARY: ${{ vars.SP_MASTER_LIBRARY }}
           SP_MASTER_COPY_PATH: ${{ vars.SP_MASTER_COPY_PATH }}
           GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
+          GSHEET_MONTH: ${{ inputs.month }}
+          GSHEET_BUDGET_S: "4800"
           GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
         run: |
           if [ "${{ inputs.target }}" = "excel_copy" ]; then
