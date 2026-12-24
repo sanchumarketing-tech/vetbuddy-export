@@ -437,8 +437,30 @@ def main():
     s2.column_dimensions["A"].width = 18; s2.column_dimensions["B"].width = 24
     xp = OUT / xname; wb.save(xp)
 
+    # 24 Dec 2026: one file per unit (each Vet on Wheels lane is its own file) - same columns, numbered from 1
+    unit_files = []
+    for u in UNITS:
+        rows = [(f, c) for f, c, k in picked if f["unit"] == u]
+        if not rows:
+            continue
+        uw = openpyxl.Workbook(); us = uw.active; us.title = "Numbers"; us.append(hdr)
+        for i, (f, c) in enumerate(rows, 1):
+            us.append([i, u, f["phone"], "91" + f["phone"], f["customer"] or "", f["pet_names"] or "", f["species"] or "",
+                       c if c != "ANY" else "Fill-up", LANES.get(c, "Any active customer of the unit (fill-up)"),
+                       f["last_visit"].strftime("%d-%m-%Y")])
+        for cell in us[1]:
+            cell.font = Font(name="Arial", bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="1F6F5C")
+        for col, w in zip("ABCDEFGHIJ", (7, 24, 13, 15, 26, 26, 14, 9, 70, 11)):
+            us.column_dimensions[col].width = w
+        us.freeze_panes = "A2"; us.auto_filter.ref = us.dimensions
+        un = f"{u} - WhatsApp camp {today:%d-%m-%Y} {slot} ({'9 AM' if slot == 'AM' else '6 PM'}).xlsx"
+        up = OUT / un; uw.save(up); unit_files.append((u, un, up, len(rows)))
+    log.info("unit files: %d", len(unit_files))
+
     if dry:
         log.info("DRY: %d numbers built, not stored / sent", len(picked)); return
+    for u, un, up, n in unit_files:
+        sp_put(h, drive, up, f"{day_folder}/{slot} by unit/{un}")
     link = sp_put(h, drive, xp, f"{day_folder}/{xname}").get("webUrl", "")
     hp = OUT / "history.csv"
     with open(hp, "w", newline="") as fh:
@@ -454,19 +476,20 @@ def main():
     msg = EmailMessage()
     msg["Subject"] = f"WhatsApp camp data - {today:%d %b %Y} {'9 AM' if slot == 'AM' else '6 PM'} - {len(picked):,} numbers"
     msg["From"] = user; msg["To"] = ", ".join(MAIL_TO); msg["Cc"] = ", ".join(MAIL_CC)
-    lines = [f"Hi,\n\nAttached: {len(picked):,} unique numbers for today's {'morning' if slot == 'AM' else 'evening'} WhatsApp camp.",
+    lines = [f"Hi,\n\nAttached: {len(picked):,} unique numbers for today's {'morning' if slot == 'AM' else 'evening'} WhatsApp camp, one file per unit.",
              f"Theme: {theme}\n"] + [f"  {u}: {sum(cnt[u].values()):,} ({', '.join(lanes[u]) or 'fill-up'})" for u in UNITS] + [
              "\nDND, opted-out, deceased and Bangalore customers are removed. No number repeats between the morning and evening lists.",
              f"SharePoint copy: {link}", "\n- Sanchu Reports (automatic)"]
     msg.set_content("\n".join(lines))
-    msg.add_attachment(xp.read_bytes(), maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=xname)
+    for u, un, up, n in unit_files:
+        msg.add_attachment(up.read_bytes(), maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=un)
     sender = os.environ.get("OUTLOOK_SENDER", "dataanalyst@sanchu.co.in")
     import base64
     payload = {"message": {"subject": msg["Subject"], "body": {"contentType": "Text", "content": "\n".join(lines)},
                            "toRecipients": [{"emailAddress": {"address": a}} for a in MAIL_TO],
                            "ccRecipients": [{"emailAddress": {"address": a}} for a in MAIL_CC],
-                           "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": xname,
-                                            "contentBytes": base64.b64encode(xp.read_bytes()).decode()}]},
+                           "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": un,
+                                            "contentBytes": base64.b64encode(up.read_bytes()).decode()} for u, un, up, n in unit_files]},
                "saveToSentItems": True}
     r = requests.post(f"{vs.GRAPH}/users/{sender}/sendMail", headers={"Authorization": f"Bearer {vs.graph_token()}"}, json=payload, timeout=120)
     if r.status_code == 202:
