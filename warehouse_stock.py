@@ -10,7 +10,8 @@ Every morning at 9:00 AM IST:
      "Madhavaram-Closing Stock" (Sanchu Warehouse). Only rows 6+ are rewritten; every other sheet keeps
      its formulas. In transit = Transfer Out lines of the last 10 days with no later
      Transfer In of the same item and amount at that unit.
-  4. Self-repair and check (21 Dec 2026): picking summary, Vow-Coim status and labels are put right if someone
+  4. Self-repair and check (21 Dec 2026; indent rule of the 23.12.26 manual sheet from 24 Dec): picking summary, Vow-Coim status, labels
+     and two other item names (Cardio Strength, Toxo-Mox DS) are put right if someone
      changed them, DATA_CONSO_PICKING is filtered like Sasikumar's manual indent sheet, the live tab INDENT TODAY
      is kept, and everything is read back. A mismatch fails the run (no done marker), so the catch-up runs again.
   5. A "done" marker is written; a Claude scheduled task (about 9:15 AM) pushes a notification to the phone.
@@ -141,8 +142,15 @@ def col(n):
 
 
 MM, CP, DS, IT = "DATA_MIN_MAX", "DATA_CONSO_PICKING", "DATA_SUMMARY & SNAP SHOT", "INDENT TODAY"
-LOW = ("Critical Low Stock", "Out of Stock", "At Minimum", "Replenishment Due")   # the manual indent filter, with QTY < 0
+# The manual indent filter (Sasikumar's sheet of 23.12.26): the 7 clinics only (no Warehouse, no Vow-Coim),
+# these statuses, and QTY < 0. Required qty in the picking summary = the same lines.
+LOW = ("Critical Low Stock", "Out of Stock", "At Minimum", "Replenishment Due", "Monitor")
+CLINICS = ("Ady", "Anna", "Neela", "Vela", "Coim", "Madu", "Vala")
+NOT_INDENTED = ("Warehouse", "Vow-Coim")
 CP_LAST = 6000
+# Other Gofrugal names of an item, as added in the manual sheet: (Item Name-1, other name, column it goes in)
+ALIASES = [("CARDIO STRENGTH 60`S", "VETINA CARDIO SUPPORT ADVANCE 10S TAB", "Item Name-3"),
+           ("TOXO-MOX DS", "BEETAPET DRY SYRUP 30ML", "Item Name-4")]
 
 
 class Book:
@@ -162,8 +170,28 @@ class Book:
         gx("POST", f"{self.base}/application/calculate", self.hw, "recalculation", json={"calculationType": "Full"})
 
 
-def is_low(status, qty):
-    return isinstance(qty, (int, float)) and qty < 0 and any(str(status).endswith(x) for x in LOW)
+def is_low(status, qty, unit):
+    return isinstance(qty, (int, float)) and qty < 0 and str(unit).strip() in CLINICS and any(str(status).endswith(x) for x in LOW)
+
+
+def add_aliases(b):
+    """Other names of an item (DATA_PROCESSING drives the totals, DATA_MIN_MAX shows the names). Written only if missing."""
+    for ws, hr in (("DATA_PROCESSING", 2), (MM, 4)):
+        vals = b.get(ws, f"A{hr}:P1500")
+        head = [str(x).strip() for x in vals[0]]
+        c1 = head.index("Item Name-1"); slots = [head.index(f"Item Name-{k}") for k in range(1, 7)]
+        for item, other, slot in ALIASES:
+            row = next((i for i, r in enumerate(vals) if i and str(r[c1]).strip() == item), None)
+            if row is None:
+                log.warning("%s: %s not found - other name not added", ws, item); continue
+            r = vals[row]
+            if any(str(r[c]).strip().lower() == other.lower() for c in slots):
+                continue
+            empty = lambda c: str(r[c]).strip() in ("", "0")
+            c = head.index(slot) if empty(head.index(slot)) else next((c for c in slots if empty(c)), None)
+            if c is None:
+                log.warning("%s: no free name column for %s", ws, item); continue
+            b.put(ws, f"{col(c + 1)}{hr + row}", values=[[other]]); log.info("added other name %s -> %s (%s)", other, item, ws)
 
 
 def repair(b):
@@ -183,7 +211,7 @@ def repair(b):
              f'AND({t}{r}>{md}{r},{t}{r}<{mx}{r}),"\U0001f7e2 Healthy",{t}{r}={mx}{r},"\U0001f535 Fully Stocked",{t}{r}>{mx}{r},"\U0001f7e3 Overstocked","Review")']
             for r in range(5, last + 1)]
     fix(b, MM, f"{st}5:{st}{last}", want, "Vow-Coim status")
-    # 2. picking summary K:O - every item of DATA_MIN_MAX once, need of all units, stock of the Warehouse
+    # 2. picking summary K:O - every item of DATA_MIN_MAX once, need = the indent lines (clinics), stock of the Warehouse
     if [str(x).strip() for x in b.get(CP, "H13:O13")[0]] != ["QTY", "", "", "ITEM NAME", "CAT", "REQUIRED QTY", "WAREHOUSE QTY", "Fil"]:
         raise RuntimeError("DATA_CONSO_PICKING layout changed - formulas not touched")
     items = {}
@@ -191,7 +219,10 @@ def repair(b):
         if str(r[c_item]).strip():
             items.setdefault(r[c_item], r[c_cat])
     ci, cw = col(c_item + 1), col(wh + 2)
-    want = [[k, c, f'=-SUMIFS($H$14:$H${CP_LAST},$C$14:$C${CP_LAST},K{r},$F$14:$F${CP_LAST},"<>Warehouse",$H$14:$H${CP_LAST},"<0")',
+    st_list = "{" + ",".join(f'"*{x}"' for x in LOW) + "}"   # statuses start with a coloured dot
+    rq = (f'=-SUM(SUMIFS($H$14:$H${CP_LAST},$C$14:$C${CP_LAST},K@ROW@,' + "".join(f'$F$14:$F${CP_LAST},"<>{u}",' for u in NOT_INDENTED) +
+          f'$H$14:$H${CP_LAST},"<0",$G$14:$G${CP_LAST},{st_list}))')
+    want = [[k, c, rq.replace("@ROW@", str(r)),
              f"=IFERROR(INDEX({MM}!${cw}$5:${cw}${last},MATCH(K{r},{MM}!${ci}$5:${ci}${last},0)),0)",
              f"=IF(N{r}>=M{r},UNICHAR(10004),UNICHAR(10008))"] for r, (k, c) in enumerate(items.items(), 14)]
     end = max(13 + len(want), 700)
@@ -207,14 +238,21 @@ def repair(b):
         gx("POST", f"{b.base}/worksheets/add", b.hw, "adding INDENT TODAY", json={"name": IT})
         b.put(IT, "A1:A2", values=[["INDENT TODAY"], [""]])
         b.put(IT, "A4:G4", values=[["COMP", "ITEM", "VED", "CATEGORY", "UNIT", "STATUS", "QTY"]])
-        b.put(IT, "J4:N4", values=[["ITEM", "CATEGORY", "REQUIRED QTY (ALL UNITS)", "WAREHOUSE QTY", "ENOUGH?"]])
+        b.put(IT, "J4:N4", values=[["ITEM", "CATEGORY", "REQUIRED QTY (INDENT)", "WAREHOUSE QTY", "ENOUGH?"]])
         for a in ("A1", "A4:G4", "J4:N4"):
             gx("PATCH", b.url(IT, a) + "/format/font", b.hw, "format", json={"bold": True})
         for a, w in (("A:A", 210), ("B:B", 260), ("C:E", 80), ("F:F", 150), ("G:G", 50), ("J:J", 260), ("K:N", 110)):
             gx("PATCH", b.url(IT, a) + "/format", b.hw, "format", json={"columnWidth": w})
+    if b.get(IT, "L4")[0][0] != "REQUIRED QTY (INDENT)":
+        b.put(IT, "L4", values=[["REQUIRED QTY (INDENT)"]])
     p = f"{CP}!"
-    low = "+".join(f"({p}G14:G{CP_LAST}={p}A{r})" for r in (2, 5, 6, 8))
-    fix(b, IT, "A5", [[f'=IFERROR(FILTER({p}B14:H{CP_LAST},({p}H14:H{CP_LAST}<0)*({low})),"No indent")']], "indent list")
+    labels =[str(r[0]) for r in b.get(CP, "A1:A9")]
+    cells = [next((k + 1 for k, v in enumerate(labels) if v.endswith(x)), None) for x in LOW]
+    if None in cells:
+        raise RuntimeError("DATA_CONSO_PICKING A1:A9 status list changed - indent formula not touched")
+    low = "+".join(f"({p}G14:G{CP_LAST}={p}$A${r})" for r in cells)
+    units = "*".join(f'({p}F14:F{CP_LAST}<>"{u}")' for u in NOT_INDENTED)
+    fix(b, IT, "A5", [[f'=IFERROR(FILTER({p}B14:H{CP_LAST},({p}H14:H{CP_LAST}<0)*{units}*({low})),"No indent")']], "indent list")
     fix(b, IT, "J5", [[f'=IFERROR(FILTER({p}K14:O{end},{p}M14:M{end}>0),"Nothing required")']], "indent summary")
 
 
@@ -228,7 +266,7 @@ def fix(b, ws, addr, want, name):
 def refresh_filter(b):
     """Hide / show rows on DATA_CONSO_PICKING like the manual filter. Old hidden rows never moved with the data."""
     vals = b.get(CP, f"B14:H{CP_LAST}")
-    show = [is_low(r[5], r[6]) for r in vals]
+    show = [is_low(r[5], r[6], r[4]) for r in vals]
     b.put(CP, f"A14:A{CP_LAST}", rowHidden=True)
     i = 0
     while i < len(show):
@@ -280,7 +318,7 @@ def verify(b, grid):
             ns += not str(st).endswith(e)
             if name == "Warehouse":
                 stock.setdefault(r[2], t)
-            elif e != "Overstocked" and t < mx:
+            elif name in CLINICS and e in LOW and t < mx:   # the indent lines, as the picking summary adds them
                 need[r[2]] += mx - t
     if nt:
         bad.append(f"stock totals / quantities: {nt} differ")
@@ -290,9 +328,14 @@ def verify(b, grid):
     np_ = sum(r[2] != need.get(r[0], 0) or r[3] != stock.get(r[0]) or (r[4] == "\u2714") != (r[3] >= r[2]) for r in pick)
     if np_ or len(pick) != len(stock):
         bad.append(f"picking summary: {np_} rows differ, {len(pick)} of {len(stock)} items")
-    lines = [r for r in b.get(CP, f"B14:H{CP_LAST}") if is_low(r[5], r[6])]
+    lines = [r for r in b.get(CP, f"B14:H{CP_LAST}") if is_low(r[5], r[6], r[4])]
     tab = [r for r in b.get(IT, f"A5:G{CP_LAST}") if str(r[1]).strip()]
     if tab != lines:
+        k = next((i for i, (x, y) in enumerate(zip(tab, lines)) if x != y), min(len(tab), len(lines)))
+        diff = [(c, (tab[k][c] if k < len(tab) else None), (lines[k][c] if k < len(lines) else None)) for c in range(7)
+                if k >= len(tab) or k >= len(lines) or tab[k][c] != lines[k][c]]
+        log.warning("INDENT TODAY first difference at line %d, columns (column, tab, expected): %s", k + 1,
+                    [(c, type(x).__name__, type(y).__name__) if c != 6 else (c, x, y) for c, x, y in diff])
         bad.append(f"INDENT TODAY: {len(tab)} lines, expected {len(lines)}")
     tab2 = [r for r in b.get(IT, "J5:N1000") if str(r[1]).strip()]
     if tab2 != [r for r in pick if r[2] > 0]:
@@ -384,7 +427,7 @@ def main():
     for i in range(0, len(grid), 400):
         part = grid[i:i + 400]
         b.put("DATA_PASTE", f"A{FIRST_ROW + i}:AJ{FIRST_ROW + i + len(part) - 1}", values=part)
-    repair(b); b.calc(); refresh_filter(b)
+    add_aliases(b); repair(b); b.calc(); refresh_filter(b)
     b.put(IT, "A2", values=[[f"Stock as on {today:%d-%m-%Y} {now:%H:%M} IST"]])
     problems = verify(b, grid)
     if problems:   # once more after a fresh calculation, then stop: no history row, no done marker
