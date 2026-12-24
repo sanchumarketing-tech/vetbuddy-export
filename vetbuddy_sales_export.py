@@ -605,6 +605,8 @@ def push_gsheet(local_master: Path, month: tuple = None) -> bool:
             if isinstance(v, float) and v.is_integer() and abs(v) < 1e15:
                 return int(v)
             return v
+        if os.environ.get("GSHEET_FROM_ROW", "").strip():   # 24 Dec 2026: resume a stopped copy from this row (0-based)
+            start = max(start, int(os.environ["GSHEET_FROM_ROW"]))
         _gs_call({"action": "begin", "rows": len(rows), "cols": len(header), "header": header})
         budget = float(os.environ.get("GSHEET_BUDGET_S", "1200"))     # 23 Dec 2026: never let the copy hold up the job for long
         for i in range(start, len(rows), GSHEET_CHUNK):

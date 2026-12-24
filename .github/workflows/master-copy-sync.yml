@@ -11,6 +11,9 @@ on:
         type: choice
         options: [google_sheet, excel_copy]
         default: google_sheet
+      from_row:
+        description: "Google Sheet: resume from this row number (0-based), e.g. after a stopped copy"
+        default: ""
       month:
         description: "Google Sheet: send only this month's rows, e.g. 2026-12 (empty = all rows, takes hours)"
         default: ""
@@ -47,6 +50,7 @@ jobs:
           SP_MASTER_COPY_PATH: ${{ vars.SP_MASTER_COPY_PATH }}
           GSHEET_MASTER_URL: ${{ secrets.GSHEET_MASTER_URL }}
           GSHEET_MONTH: ${{ inputs.month }}
+          GSHEET_FROM_ROW: ${{ inputs.from_row }}
           GSHEET_BUDGET_S: "4800"
           GSHEET_MASTER_TOKEN: ${{ secrets.GSHEET_MASTER_TOKEN }}
         run: |
