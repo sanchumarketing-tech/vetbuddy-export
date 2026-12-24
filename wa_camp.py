@@ -48,6 +48,8 @@ UNITS = ["Adyar", "Anna Nagar", "Velachery", "Neelangarai", "Coimbatore", "Madur
 MIRROR = {"Madurai": "Coimbatore", "Valasaravakkam": "Anna Nagar", "Chennai Vet on Wheels": "Adyar",
           "Coimbatore Vet on Wheels": "Coimbatore", "Madurai Vet on Wheels": "Coimbatore"}
 FILL = ["DS13", "DS20", "DS14", "DS15"]
+# 24 Dec 2026: a unit without enough customers of its own is filled from its city first
+CITY = {u: ("Madurai" if "Madurai" in u else "Coimbatore" if "Coimbatore" in u else "Chennai") for u in UNITS}
 BLR = re.compile(r"koramangala|whitefield|bangalore|bengaluru|indiranagar|hsr", re.I)
 
 LANES = {
@@ -126,6 +128,10 @@ def unit_name(u):
             return n
     if "palavakkam" in u:
         return "Neelangarai"
+    if "vadapalani" in u:            # closed clinics (user, 21 Dec 2026)
+        return "Valasaravakkam"
+    if "nungambakkam" in u:
+        return "Anna Nagar"
     if "saibaba" in u or "cbe" in u:
         return "Coimbatore"
     return None
@@ -361,75 +367,89 @@ def main():
         spends[f["unit"]].append(f["spend"] or 0)
     p90 = {u: sorted(v)[int(len(v) * 0.9)] if v else 0 for u, v in spends.items()}
 
-    # 22 Dec 2026: EQUAL split between the units. Each unit's own queue = its lane customers first, then the fill-up
-    # lanes, then any other customer of the unit (most recent first). Every unit gets the same share; a unit that runs
-    # out hands its unused share to the others in equal parts.
-    picked, chosen = [], set()
-    for gap in (3, 2, 1, 0):
-        recent = {p for p, ds in hist.items() if any(0 < (today - d).days <= gap or (d == today) for d in ds)} if gap else \
-                 {p for p, ds in hist.items() if today in ds}
-        by_unit = defaultdict(list)
-        for f in pool:
-            if f["phone"] not in recent and f["phone"] not in chosen:
-                by_unit[f["unit"]].append(f)
-        queues = {}
-        for u in UNITS:
-            q, seen = [], set()
-            for kind, codes in [("lane", lanes[u])] + [("fill", [c]) for c in FILL] + [("fill", ["ANY"])]:
-                for c in codes:
-                    if c == "ANY":
-                        sel = sorted(by_unit[u], key=lambda f: -f["last_visit"].toordinal())
-                    else:
-                        sel = sorted([f for f in by_unit[u] if in_lane(c, f, today, p90)], key=lambda f, c=c: lane_sort_key(c, f, today))
-                    for f in sel:
-                        if f["phone"] not in seen:
-                            seen.add(f["phone"]); q.append((f, c, kind))
-            queues[u] = q
-        active = [u for u in UNITS if queues[u]]
-        while len(picked) < TARGET and active:
-            share = max(1, (TARGET - len(picked)) // len(active))
-            for u in list(active):
-                take, queues[u] = queues[u][:share], queues[u][share:]
-                for f, c, kind in take:
-                    if len(picked) >= TARGET:
-                        break
-                    chosen.add(f["phone"]); picked.append((f, c, kind))
-                if not queues[u]:
-                    active.remove(u)
-                if len(picked) >= TARGET:
-                    break
-        log.info("after the %d-day gap rule: %d numbers", gap, len(picked))
-        if len(picked) >= TARGET:
-            break
-    gap_used = gap
-
-    cnt = defaultdict(lambda: defaultdict(int))
-    for f, c, k in picked:
-        cnt[f["unit"]][c] += 1
+    # 24 Dec 2026 (user): every unit's file has the SAME count (10,000 / 10 files = 1,000 each).
+    # Each unit's own queue = its lane customers first, then the fill-up lanes, then any other customer of the unit
+    # (most recent first). A unit without enough of its own is filled up: first from its city, then from the clinics
+    # with the most unused customers. No number twice on a day; a number used yesterday comes only as the last resort.
+    quota = {u: TARGET // len(UNITS) + (1 if i < TARGET % len(UNITS) else 0) for i, u in enumerate(UNITS)}
+    files, chosen = {u: [] for u in UNITS}, set()          # file unit -> [(customer, lane, kind, source)]
+    ranked = {}
     for u in UNITS:
-        log.info("  %-15s %5d  %s", u, sum(cnt[u].values()), dict(cnt[u]))
+        mine, q, seen = [f for f in pool if f["unit"] == u], [], set()
+        for kind, codes in [("lane", lanes[u])] + [("fill", [c]) for c in FILL] + [("fill", ["ANY"])]:
+            for c in codes:
+                if c == "ANY":
+                    sel = sorted(mine, key=lambda f: -f["last_visit"].toordinal())
+                else:
+                    sel = sorted([f for f in mine if in_lane(c, f, today, p90)], key=lambda f, c=c: lane_sort_key(c, f, today))
+                for f in sel:
+                    if f["phone"] not in seen:
+                        seen.add(f["phone"]); q.append((f, c, kind))
+        ranked[u] = q
+    last_sent = {p: max(ds) for p, ds in hist.items() if ds}
+
+    def free(u, gap):   # this unit's customers not used yet and not sent in the last <gap> days
+        return [x for x in ranked[u] if x[0]["phone"] not in chosen
+                and (x[0]["phone"] not in last_sent or (today - last_sent[x[0]["phone"]]).days > gap)]
+
+    def take(u, items, src):
+        for f, c, k in items[:quota[u] - len(files[u])]:
+            chosen.add(f["phone"]); files[u].append((f, c, k, src))
+
+    def fill(src, gap):
+        for u in UNITS:
+            if src == "own":
+                take(u, free(u, gap), "own"); continue
+            donors = [d for d in UNITS if d != u and (CITY[d] == CITY[u]) == (src == "city")]
+            while len(files[u]) < quota[u] and donors:
+                left = {d: free(d, gap) for d in donors}
+                d = max(donors, key=lambda d: len(left[d]))
+                if not left[d]:
+                    break
+                take(u, left[d][:200], src)              # 200 at a time, always from the clinic with the most left
+
+    gap_used = 3
+    for src, gap in [(s_, g) for s_ in ("own", "city", "other") for g in (3, 2, 1)] + [("own", 0), ("city", 0), ("other", 0)]:
+        before = len(chosen); fill(src, gap)
+        if len(chosen) > before:
+            gap_used = min(gap_used, gap)
+            log.info("filled from %-5s, not sent in the last %d day(s): %5d numbers", src, gap, len(chosen) - before)
+    picked = [(f, c, k) for u in UNITS for f, c, k, _ in files[u]]
+    log.info("total %d numbers", len(picked))
+
+    src_n = {u: {k: sum(1 for x in files[u] if x[3] == k) for k in ("own", "city", "other")} for u in UNITS}
+    cnt = defaultdict(lambda: defaultdict(int))
+    for u in UNITS:
+        for f, c, k, _ in files[u]:
+            cnt[u][c] += 1
+        log.info("  %-24s %5d  own %d, same city %d, other clinics %d  %s", u, len(files[u]), src_n[u]["own"],
+                 src_n[u]["city"], src_n[u]["other"], dict(cnt[u]))
 
     # ---- Excel
     import openpyxl
     from openpyxl.styles import Font, PatternFill
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Numbers"
     hdr = ["S.No", "Unit", "Phone", "WhatsApp number", "Customer", "Pets", "Species", "Lane", "Why this customer", "Last visit"]
-    ws.append(hdr)
-    for i, (f, c, k) in enumerate(picked, 1):
-        ws.append([i, f["unit"], f["phone"], "91" + f["phone"], f["customer"] or "", f["pet_names"] or "", f["species"] or "",
-                   c if c != "ANY" else "Fill-up", LANES.get(c, "Any active customer of the unit (fill-up)"),
-                   f["last_visit"].strftime("%d-%m-%Y")])
+    def line(i, u, f, c, src):          # Unit = the customer's own clinic; a borrowed number says so
+        why = LANES.get(c, "Any active customer of the unit (fill-up)")
+        return [i, f["unit"], f["phone"], "91" + f["phone"], f["customer"] or "", f["pet_names"] or "", f["species"] or "",
+                c if c != "ANY" else "Fill-up", why if src == "own" else f"Filled from {f['unit']}: {why}",
+                f["last_visit"].strftime("%d-%m-%Y")]
+    ws.append(hdr + ["In the file of"])
+    i = 0
+    for u in UNITS:
+        for f, c, k, src in files[u]:
+            i += 1; ws.append(line(i, u, f, c, src) + [u])
     for cell in ws[1]:
         cell.font = Font(name="Arial", bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="1F6F5C")
-    for col, w in zip("ABCDEFGHIJ", (7, 24, 13, 15, 26, 26, 14, 9, 70, 11)):
+    for col, w in zip("ABCDEFGHIJK", (7, 24, 13, 15, 26, 26, 14, 9, 70, 11, 24)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"; ws.auto_filter.ref = ws.dimensions
     s2 = wb.create_sheet("Summary")
     s2.append([f"WhatsApp camp data - {today:%d %b %Y} {'9 AM' if slot == 'AM' else '6 PM'}"]); s2.append([theme]); s2.append([])
-    s2.append(["Unit", "Lanes today", "Numbers"] + ["From lane", "Fill-up"])
+    s2.append(["File", "Lanes today", "Numbers", "Own customers", "Same city", "Other clinics"])
     for u in UNITS:
-        lane_n = sum(n for c, n in cnt[u].items() if c in lanes[u])
-        s2.append([u, ", ".join(lanes[u]) or "-", sum(cnt[u].values()), lane_n, sum(cnt[u].values()) - lane_n])
+        s2.append([u, ", ".join(lanes[u]) or "-", len(files[u]), src_n[u]["own"], src_n[u]["city"], src_n[u]["other"]])
     s2.append(["Total", "", len(picked)])
     s2.append([]); s2.append(["Left out: DND / opted out / deceased / exclusion list, Bangalore, Koramangala, Palavakkam lane, invalid numbers, "
                               f"numbers sent in the last {gap_used} day(s), numbers in today's other slot."])
@@ -440,21 +460,18 @@ def main():
     # 24 Dec 2026: one file per unit (each Vet on Wheels lane is its own file) - same columns, numbered from 1
     unit_files = []
     for u in UNITS:
-        rows = [(f, c) for f, c, k in picked if f["unit"] == u]
-        if not rows:
+        if not files[u]:
             continue
         uw = openpyxl.Workbook(); us = uw.active; us.title = "Numbers"; us.append(hdr)
-        for i, (f, c) in enumerate(rows, 1):
-            us.append([i, u, f["phone"], "91" + f["phone"], f["customer"] or "", f["pet_names"] or "", f["species"] or "",
-                       c if c != "ANY" else "Fill-up", LANES.get(c, "Any active customer of the unit (fill-up)"),
-                       f["last_visit"].strftime("%d-%m-%Y")])
+        for i, (f, c, k, src) in enumerate(files[u], 1):
+            us.append(line(i, u, f, c, src))
         for cell in us[1]:
             cell.font = Font(name="Arial", bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="1F6F5C")
         for col, w in zip("ABCDEFGHIJ", (7, 24, 13, 15, 26, 26, 14, 9, 70, 11)):
             us.column_dimensions[col].width = w
         us.freeze_panes = "A2"; us.auto_filter.ref = us.dimensions
         un = f"{u} - WhatsApp camp {today:%d-%m-%Y} {slot} ({'9 AM' if slot == 'AM' else '6 PM'}).xlsx"
-        up = OUT / un; uw.save(up); unit_files.append((u, un, up, len(rows)))
+        up = OUT / un; uw.save(up); unit_files.append((u, un, up, len(files[u])))
     log.info("unit files: %d", len(unit_files))
 
     if dry:
@@ -477,7 +494,11 @@ def main():
     msg["Subject"] = f"WhatsApp camp data - {today:%d %b %Y} {'9 AM' if slot == 'AM' else '6 PM'} - {len(picked):,} numbers"
     msg["From"] = user; msg["To"] = ", ".join(MAIL_TO); msg["Cc"] = ", ".join(MAIL_CC)
     lines = [f"Hi,\n\nAttached: {len(picked):,} unique numbers for today's {'morning' if slot == 'AM' else 'evening'} WhatsApp camp, one file per unit.",
-             f"Theme: {theme}\n"] + [f"  {u}: {sum(cnt[u].values()):,} ({', '.join(lanes[u]) or 'fill-up'})" for u in UNITS] + [
+             f"Theme: {theme}\n"] + [
+                 f"  {u}: {len(files[u]):,}" + ("" if src_n[u]["own"] == len(files[u]) else
+                 f" (own {src_n[u]['own']:,}" + (f", same city {src_n[u]['city']:,}" if src_n[u]["city"] else "")
+                 + (f", other clinics {src_n[u]['other']:,}" if src_n[u]["other"] else "") + ")") for u in UNITS] + [
+             "\nEvery file has the same count. The Unit column shows each customer's own clinic, also for the filled numbers.",
              "\nDND, opted-out, deceased and Bangalore customers are removed. No number repeats between the morning and evening lists.",
              f"SharePoint copy: {link}", "\n- Sanchu Reports (automatic)"]
     msg.set_content("\n".join(lines))
