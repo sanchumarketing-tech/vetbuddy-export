@@ -87,6 +87,8 @@
   .kpi { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; font:inherit; color:var(--ink); cursor:default; }
   .kpi[data-go] { cursor:pointer; } .kpi[data-go]:hover { border-color:var(--brand); }
   .kpi b { display:block; font:700 30px/1.05 var(--display); } .kpi span { display:block; font-weight:600; font-size:14.5px; margin-top:2px; } .kpi small { display:block; color:var(--mute); font-size:12.5px; margin-top:4px; line-height:1.35; }
+  .kpi.good { border-color:#a8dcc3; box-shadow:inset 4px 0 0 var(--mint); } .kpi.good b { color:var(--green); }
+  .kpirow.pets-on { position:relative; margin-top:64px; } .kpirow.pets-on .friends { position:absolute; right:34px; bottom:calc(100% - 3px); width:118px; height:auto; } .panel.wide { grid-column:1 / -1; }
   .kpi.alert { border-color:#f7a9bc; box-shadow:inset 4px 0 0 var(--pink); }
   .connect { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:12px; margin:0 0 26px; }
   .connect button { display:flex; gap:12px; align-items:flex-start; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; font:inherit; color:var(--ink); cursor:pointer; }
@@ -791,7 +793,7 @@ function homePage() {
     <td class="num">${num(u.new)}</td><td class="num">${num(u.repeat)}</td><td class="num">${num(u.appts)}</td><td class="num">${num(u.came)}</td><td class="num">${num(u.noshow)}</td>
     <td class="num">${num(u.cancelled)}</td><td class="num">${num(u.called)}</td><td class="num">${num(u.back)}</td></tr>`;
   const byRev = units.slice().sort((a, b) => b.revenue - a.revenue), maxR = Math.max(...units.map(u => +u.revenue), 1), byA = units.filter(u => u.appts).sort((a, b) => b.appts - a.appts), maxA = Math.max(...units.map(u => u.appts), 1);
-  const notes = h.notes || [], maxN = Math.max(...notes.map(n => n.n), 1), pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "0%";
+  const notes = h.notes || [], maxN = Math.max(...notes.map(n => n.n), 1), pct = (a, b) => +b ? Math.round(100 * (+a || 0) / b) + "%" : "–";
   const tile = (go, type, n, name) => `<button data-go="${go}" data-type="${type}"><span class="ico k-${type || go}">${icon(type || go)}</span><span><b>${num(n)}</b><span class="t">${name}</span></span></button>`;
   const hm = mins => mins >= 60 ? `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m` : `${Math.round(mins)} min`;
   // ---- calls: yesterday (or the lead's dates) from the database, today live from the Runo sheet
@@ -808,34 +810,36 @@ function homePage() {
   const AT = [["came", "Came in", "#1d71b9"], ["waiting", "Still to come", "#9cc1e4"], ["noshow", "No-show", "#f02a5b"], ["cancelled", "Cancelled", "#e09a1a"]];
   const lab = h.lab || [], lt = lab.reduce((a, u) => { ["waiting", "never", "back"].forEach(k => a[k] = (a[k] || 0) + Number(u[k] || 0)); return a; }, {}), maxL = Math.max(...lab.map(u => u.waiting), 1);
   const cn = h.connect || { lists: [], called: [], back: [] }, by = (arr, k) => (arr || []).filter(x => x.type === k).reduce((a, x) => ({ n: a.n + Number(x.n || 0), ok: a.ok + Number(x.ok || 0) }), { n: 0, ok: 0 });
-  const conn = myTypes().map(([k, v]) => ({ k, v, on: by(cn.lists, k).n || (h.todo.types[k] || 0), called: by(cn.called, k), back: by(cn.back, k).n }));
+  const conn = myTypes().map(([k, v]) => ({ k, v, on: by(cn.lists, k).n || (h.todo.types[k] || 0), called: by(cn.called, k), booked: by(cn.booked, k).n, back: by(cn.back, k).n }));
   const connT = conn.reduce((a, c) => ({ called: a.called + c.called.n, ok: a.ok + c.called.ok, back: a.back + c.back }), { called: 0, ok: 0, back: 0 });
+  const fu = h.funnel, fl = (fu && fu.units || []).filter(u => u.unit !== "OTHER" || isLead()), FK = ["called", "answered", "booked_all", "booked", "completed", "noshow", "cancelled", "upcoming"];
+  const ft = fl.reduce((a, u) => { FK.forEach(k => a[k] = (a[k] || 0) + Number(u[k] || 0)); return a; }, {}), when = rf === rt && rf === addDays(h.today, -1) ? "yesterday" : "in these dates";
   const kpi = (go, n, name, sub, cls) => `<button class="kpi ${cls || ""}" ${go ? `data-go="${go}"` : ""}><b>${n}</b><span>${name}</span><small>${sub}</small></button>`;
   const hours = (C.hours || []).filter(x => x.h >= 6), maxH = Math.max(...hours.map(x => x.out), 1);
   return `
     <div class="pagehead"><div><h2>Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(String(S.me.name || "").split(" ")[0])}</h2><div class="mute">${longDate(h.today, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}${!isLead() && S.me.units && S.me.units.length ? " · " + esc(S.me.units.map(title).join(", ")) : ""}</div></div>
       ${isLead() && S.ov ? `<div class="bar"><div class="seg" role="group" aria-label="Dates">${presets(h).map(([k, v]) => `<button data-range="${k}" class="${S.R.mode === k ? "on" : ""}">${k === "last" && late ? "Last day" : v}</button>`).join("")}</div>
         ${S.R.mode === "custom" ? `<label>from <input type="date" id="r1" min="2024-01-01" max="${h.day}" value="${esc(S.R.from || from)}"></label><label>to <input type="date" id="r2" min="2024-01-01" max="${h.day}" value="${esc(S.R.to || to)}"></label><button class="primary" id="rgo">Show</button>` : ""}</div>` : ""}</div>
-    <div class="kpirow">
-      ${kpi("", num(at.n), "Appointments today", `${num(at.came)} came in · ${num(at.waiting)} still to come`)}
-      ${kpi("", num(tC.out), "Calls made today", S.calling ? `${num(tC.ok)} answered · ${num(tC.missed_open)} missed not returned` : "reading Runo…", tC.missed_open ? "alert" : "")}
-      ${kpi("", num(yC.out), rf === rt && rf === addDays(h.today, -1) ? "Calls made yesterday" : "Calls in the chosen dates", `${num(yC.ok)} answered (${pct(yC.ok, yC.out)}) · ${num(yC.nums)} numbers`)}
-      ${kpi("board", num(h.todo.lab), "Lab reports to call", `${num(lt.never)} never called · ${num(lt.back)} came back`)}
-      ${kpi("live", num(h.todo.connect), "Sanchu Connect", `${num(connT.called)} called · ${num(connT.back)} came back`)}
-    </div>
+    ${fu ? `<div class="kpirow pets-on">${FRIENDS}
+      ${kpi("", num(ft.called), "Numbers called", `${num(ft.answered)} answered (${pct(ft.answered, ft.called)})${S.calling ? ` · ${num(tC.nums)} today so far` : ""}`)}
+      ${kpi("", num(ft.booked), "Appointments booked", `from these calls (${pct(ft.booked, ft.answered)} of answered) · ${num(ft.booked_all)} booked in all`, "good")}
+      ${kpi("", num(ft.completed), "Completed", `${pct(ft.completed, ft.booked)} of booked`)}
+      ${kpi("", num(ft.noshow), "No-show", `${pct(ft.noshow, ft.booked)} of booked`, ft.noshow ? "alert" : "")}
+      ${kpi("", num(ft.cancelled), "Cancelled", `${num(ft.upcoming)} still to come`)}
+    </div>` : `<div class="kpirow">
+      ${kpi("", num(yC.nums), "Numbers called", `${num(yC.ok)} answered calls`)}${kpi("", num(at.n), "Appointments today", `${num(at.came)} came in`)}
+    </div><div class="warn">Appointments booked, completed, no-show and cancelled appear once the database update 80_pawdesk_calling_results.sql has been run.</div>`}
     ${!h.runo ? `<div class="warn">Yesterday's calls, today's appointments and the Lab Desk figures appear once the database update 79_pawdesk_home_multipets.sql has been run.</div>` : ""}
     ${late ? `<div class="warn">VetBuddy data for yesterday has not come in yet. The latest day is ${esc(fmtDate(h.day))}.</div>` : ""}
-    <section class="hero">${FRIENDS}
-      <div><div class="cap">Revenue, ${esc(one ? (from === addDays(h.today, -1) ? "yesterday" : longDate(from, { weekday: "long", day: "numeric", month: "short" })) : head.toLowerCase())}</div><div class="big">₹${short(t.revenue)}</div>
-        <div class="cap">${t.last_week && h.has_prev !== false ? `${delta(t.revenue, t.last_week)} against ${against}` : ""}</div>
-        <dl><dt>${num(t.bills)}</dt><dd>bills</dd><dt>${num(t.new)}</dt><dd>new clients</dd><dt>${num(t.repeat)}</dt><dd>repeat client visits</dd><dt>${rs(t.bills ? t.revenue / t.bills : 0).replace(/\.\d+$/, "")}</dt><dd>average bill</dd></dl></div>
-      <div>${trendChart(h)}${h.trend && h.trend.some(x => !x.inside) ? `<div class="cap" style="font-size:13px">White bars are the dates you chose. Blue bars are the days before.</div>` : ""}</div>
-    </section>
     <h2>Sanchu Connect</h2>
     <div class="connect">${conn.map(c => `<button data-go="live" data-type="${c.k}"><span class="ico k-${c.k}">${icon(c.k)}</span><span class="cbody"><b>${num(c.on)}</b><span class="t">${esc(c.v)}</span>
-      <span class="cmeta">${num(c.called.n)} called ${rf === rt && rf === addDays(h.today, -1) ? "yesterday" : "in these dates"}${c.called.n ? `, ${num(c.called.ok)} answered` : ""}${c.back ? ` · <em>${num(c.back)} came back</em>` : ""}</span></span></button>`).join("")}
+      <span class="cmeta">${num(c.called.n)} called ${rf === rt && rf === addDays(h.today, -1) ? "yesterday" : "in these dates"}${c.called.n ? `, ${num(c.called.ok)} answered` : ""}${c.booked ? ` · <em>${num(c.booked)} booked</em>` : ""}${c.back ? ` · <em>${num(c.back)} came back</em>` : ""}</span></span></button>`).join("")}
       <button data-go="dump"><span class="ico k-dump">${icon("dump")}</span><span class="cbody"><b>${num(h.todo.dump)}</b><span class="t">Dump, from earlier weeks</span><span class="cmeta">called before, not come yet</span></span></button></div>
     <div class="panels">
+      ${fu ? `<section class="panel wide"><h3>Calling results by unit</h3><p>Runo calls ${when} and the appointments they brought. "Booked" = an appointment created during, or up to 2 days after, a call to that number.</p>
+        <div class="tw"><table class="team"><thead><tr><th>Unit</th><th class="num">Numbers called</th><th class="num">Answered</th><th class="num">Booked</th><th class="num">Completed</th><th class="num">No-show</th><th class="num">Cancelled</th><th class="num">Still to come</th><th class="num" title="Appointments created in these dates by any route">All bookings</th></tr></thead>
+        <tbody>${fl.map(u => `<tr><td>${esc(title(u.unit))}</td><td class="num">${num(u.called)}</td><td class="num">${num(u.answered)}</td><td class="num"><b>${num(u.booked)}</b></td><td class="num">${num(u.completed)}</td><td class="num">${u.noshow ? `<b class="red">${num(u.noshow)}</b>` : "0"}</td><td class="num">${num(u.cancelled)}</td><td class="num">${num(u.upcoming)}</td><td class="num mute">${num(u.booked_all)}</td></tr>`).join("") || `<tr><td colspan="9" class="mute">No calls ${when}.</td></tr>`}
+        ${fl.length > 1 ? `<tr class="tot"><td>Total</td><td class="num">${num(ft.called)}</td><td class="num">${num(ft.answered)}</td><td class="num">${num(ft.booked)}</td><td class="num">${num(ft.completed)}</td><td class="num">${num(ft.noshow)}</td><td class="num">${num(ft.cancelled)}</td><td class="num">${num(ft.upcoming)}</td><td class="num">${num(ft.booked_all)}</td></tr>` : ""}</tbody></table></div></section>` : ""}
       <section class="panel"><div class="ph"><h3>Runo calls by unit</h3>${callSeg}</div><p>Outgoing calls ${callWhen}: ${num(ct.out)}, ${num(ct.ok)} answered (${pct(ct.ok, ct.out)}), talk time ${hm(ct.talk / 60)}</p>
         <div class="legend"><span><i style="background:#1d71b9"></i>Answered</span><span><i style="background:#b4c3d0"></i>Not answered</span></div>
         ${cu.map(u => `<div class="hb" tabindex="0" data-tip="${esc(title(u.unit))}\n${num(u.out)} calls to ${num(u.nums)} numbers\n${num(u.ok)} answered (${pct(u.ok, u.out)}), talk ${hm(u.talk / 60)}\nIncoming: ${num(u.inc)} answered, ${num(u.missed)} missed, ${num(u.missed_open)} not returned"><span>${esc(title(u.unit))}</span><span class="track" style="width:${100 * u.out / maxC}%">${u.ok ? `<i style="flex:${u.ok} 0 0;background:#1d71b9"></i>` : ""}${u.out - u.ok ? `<i style="flex:${u.out - u.ok} 0 0;background:#b4c3d0"></i>` : ""}</span><span class="n">${num(u.out)}</span></div>`).join("") || `<div class="mute">${live && !S.calling ? "Reading the Runo sheet…" : "No calls."}</div>`}
@@ -846,13 +850,8 @@ function homePage() {
       <section class="panel"><h3>Lab Desk</h3><p>${num(lt.waiting)} abnormal reports to follow up, ${num(lt.never)} never called. ${num(lt.back)} came back ${rf === rt && rf === addDays(h.today, -1) ? "yesterday" : "in these dates"}.</p>
         <div class="legend"><span><i style="background:#f02a5b"></i>Never called</span><span><i style="background:#9cc1e4"></i>Called before</span></div>
         ${lab.slice().sort((x, y) => y.waiting - x.waiting).map(u => `<button class="hb" data-goto-lab="${esc(u.unit)}" data-tip="${esc(title(u.unit))}\n${num(u.waiting)} to follow up, ${num(u.never)} never called\n${num(u.back)} came back"><span>${esc(title(u.unit))}</span><span class="track" style="width:${100 * u.waiting / maxL}%">${u.never ? `<i style="flex:${u.never} 0 0;background:#f02a5b"></i>` : ""}${u.waiting - u.never ? `<i style="flex:${u.waiting - u.never} 0 0;background:#9cc1e4"></i>` : ""}</span><span class="n">${num(u.waiting)}</span></button>`).join("") || `<div class="mute">No reports waiting.</div>`}</section>
-      <section class="panel"><h3>Revenue by unit</h3><p>${one ? longDate(from) : `${longDate(from)} to ${longDate(to)}`}</p>
-        ${byRev.map(u => `<div class="hb" tabindex="0" data-tip="${esc(title(u.unit))}\n${rs(u.revenue)}, ${num(u.bills)} bills${u.last_week ? `\n${rs(u.last_week)} ${one ? "same day last week" : "in the period before"}` : ""}"><span>${esc(title(u.unit))}</span><span class="track"><i style="width:${Math.max(0, 100 * u.revenue / maxR)}%;background:#1d71b9"></i></span><span class="n">₹${short(u.revenue)}</span></div>`).join("") || `<div class="mute">No bills in these dates.</div>`}</section>
       ${S.ov ? `<section class="panel"><h3>What clients said</h3><p>Notes saved after calls${isLead() ? ". Click one to see those clients in Sanchu Connect." : ""}</p>
         ${notes.map(n => `<${isLead() ? "button" : "div"} class="hb" ${isLead() ? `data-note-go="${esc(n.outcome)}"` : ""} data-tip="${esc(n.outcome)}\n${num(n.connect)} from Sanchu Connect and Dump, ${num(n.n - n.connect)} from Lab Desk"><span>${esc(n.outcome)}</span><span class="track"><i style="width:${100 * n.n / maxN}%;background:#1d71b9"></i></span><span class="n">${num(n.n)}</span></${isLead() ? "button" : "div"}>`).join("") || `<div class="mute">No notes saved in these dates. After a call, open the client and choose what happened.</div>`}</section>` : ""}
-      ${isLead() ? `<section class="panel"><h3>Appointments by unit</h3><p>${one ? longDate(from) : `${longDate(from)} to ${longDate(to)}`}: ${num(t.came)} of ${num(t.appts)} came (${pct(t.came, t.appts)}), ${num(t.noshow)} no-shows (${pct(t.noshow, t.appts)})</p>
-        <div class="legend">${APPT.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</div>
-        ${byA.map(u => `<div class="hb" tabindex="0" data-tip="${esc(title(u.unit))}\n${APPT.map(([k, n]) => `${n}: ${num(u[k])}`).join("\n")}"><span>${esc(title(u.unit))}</span><span class="track" style="width:${100 * u.appts / maxA}%">${APPT.map(([k, , c]) => u[k] ? `<i style="flex:${u[k]} 0 0;background:${c}"></i>` : "").join("")}</span><span class="n">${num(u.appts)}</span></div>`).join("") || `<div class="mute">No appointments in these dates.</div>`}</section>` : ""}
     </div>
     ${isLead() ? `<div class="ph"><h2>Team calling</h2>${callSeg}</div>
       <p class="mute" style="margin:-6px 0 12px">Each Runo line, ${callWhen}. Rows in pink need a look: under half the calls answered, many calls under 20 seconds, or missed calls not returned.</p>
@@ -866,6 +865,20 @@ function homePage() {
             <td class="num">${hm(l.talk / 60)}</td><td class="num">${l.ok ? Math.round(l.talk / l.ok) + " s" : "—"}</td><td class="num">${num(l.short)}</td><td>${l.first ? `${esc(l.first)} – ${esc(l.last)}` : "—"}</td>
             <td class="num">${num(l.inc)}</td><td class="num">${num(l.missed)}</td><td class="num">${l.missed_open ? `<b class="red">${num(l.missed_open)}</b>` : "0"}</td></tr>`; }).join("") || `<tr><td colspan="12" class="mute">${live && !S.calling ? "Reading the Runo sheet…" : "No calls."}</td></tr>`}
           ${lines.length > 1 ? `<tr class="tot"><td>Total</td><td></td><td class="num">${num(ct.out)}</td><td class="num">${num(ct.ok)} <span class="mute">(${pct(ct.ok, ct.out)})</span></td><td class="num">${num(ct.nums)}</td><td class="num">${hm(ct.talk / 60)}</td><td class="num">${ct.ok ? Math.round(ct.talk / ct.ok) + " s" : "—"}</td><td class="num">${num(ct.short)}</td><td></td><td class="num">${num(ct.inc)}</td><td class="num">${num(ct.missed)}</td><td class="num">${num(ct.missed_open)}</td></tr>` : ""}</tbody></table></div>` : ""}
+    <h2 style="margin-top:30px">Revenue and average bill</h2>
+    <section class="hero">
+      <div><div class="cap">Revenue, ${esc(one ? (from === addDays(h.today, -1) ? "yesterday" : longDate(from, { weekday: "long", day: "numeric", month: "short" })) : head.toLowerCase())}</div><div class="big">₹${short(t.revenue)}</div>
+        <div class="cap">${t.last_week && h.has_prev !== false ? `${delta(t.revenue, t.last_week)} against ${against}` : ""}</div>
+        <dl><dt>${num(t.bills)}</dt><dd>bills</dd><dt>${num(t.new)}</dt><dd>new clients</dd><dt>${num(t.repeat)}</dt><dd>repeat client visits</dd><dt>${rs(t.bills ? t.revenue / t.bills : 0).replace(/\.\d+$/, "")}</dt><dd>average bill</dd></dl></div>
+      <div>${trendChart(h)}${h.trend && h.trend.some(x => !x.inside) ? `<div class="cap" style="font-size:13px">White bars are the dates you chose. Blue bars are the days before.</div>` : ""}</div>
+    </section>
+    <div class="panels">
+      <section class="panel"><h3>Revenue by unit</h3><p>${one ? longDate(from) : `${longDate(from)} to ${longDate(to)}`}</p>
+        ${byRev.map(u => `<div class="hb" tabindex="0" data-tip="${esc(title(u.unit))}\n${rs(u.revenue)}, ${num(u.bills)} bills${u.last_week ? `\n${rs(u.last_week)} ${one ? "same day last week" : "in the period before"}` : ""}"><span>${esc(title(u.unit))}</span><span class="track"><i style="width:${Math.max(0, 100 * u.revenue / maxR)}%;background:#1d71b9"></i></span><span class="n">₹${short(u.revenue)}</span></div>`).join("") || `<div class="mute">No bills in these dates.</div>`}</section>
+      ${isLead() ? `<section class="panel"><h3>Appointments by unit</h3><p>${one ? longDate(from) : `${longDate(from)} to ${longDate(to)}`}: ${num(t.came)} of ${num(t.appts)} came (${pct(t.came, t.appts)}), ${num(t.noshow)} no-shows (${pct(t.noshow, t.appts)})</p>
+        <div class="legend">${APPT.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</div>
+        ${byA.map(u => `<div class="hb" tabindex="0" data-tip="${esc(title(u.unit))}\n${APPT.map(([k, n]) => `${n}: ${num(u[k])}`).join("\n")}"><span>${esc(title(u.unit))}</span><span class="track" style="width:${100 * u.appts / maxA}%">${APPT.map(([k, , c]) => u[k] ? `<i style="flex:${u[k]} 0 0;background:${c}"></i>` : "").join("")}</span><span class="n">${num(u.appts)}</span></div>`).join("") || `<div class="mute">No appointments in these dates.</div>`}</section>` : ""}
+    </div>
     ${units.length && isLead() ? `<h2>All figures by unit</h2><div class="tw"><table>
       <thead><tr><th>Unit</th><th class="num">Bills</th><th class="num">Revenue</th><th class="num">Change</th><th class="num">New</th><th class="num">Repeat</th><th class="num">Appointments</th><th class="num">Came</th>
         <th class="num">No-show</th><th class="num">Cancelled</th><th class="num">Called</th><th class="num">Came back</th></tr></thead>
