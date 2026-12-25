@@ -15,8 +15,8 @@ Each run (SLOT = AM or PM):
      fill-up lanes DS13 (last visit 31-90 d), DS20 (consulted in 90 d), DS14 (91-180 d), DS15 (> 180 d), then any
      customer. A small unit is filled from its city, then from other clinics - see split_equal().
   4. Never: DND / opted out (Call Desk, the team's DND sheet, the two DND files), owners of a deceased pet, the exclusion
-     list, Bangalore customers, invalid numbers, numbers in today's other list, numbers given in the last 4 days
-     (NO_REPEAT, from 25 Dec 2026). The list size follows from that rule - see even_size(). check_lists() checks the
+     list, Bangalore customers, invalid numbers, numbers in today's other list, numbers given yesterday
+     (NO_REPEAT: not tomorrow, again on the third day). The list size follows from that rule - see even_size(). check_lists() checks the
      finished files; if a rule is broken, nothing is stored or mailed.
   5. The files go to SharePoint (Sanchu Reports/WhatsApp Camp/<date>/<AM|PM> by unit/), by mail to WA_MAIL_TO and to
      the Camp Desk page (campdesk/). A send history (last 30 days) is kept in SharePoint.
@@ -39,8 +39,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("wa_camp")
 IST = ZoneInfo("Asia/Kolkata")
 TARGET = int(os.environ.get("WA_TARGET", "10000"))            # the most numbers in one list
-NO_REPEAT = int(os.environ.get("WA_NO_REPEAT_DAYS", "4"))     # user, 25 Dec 2026: a number given today stays out for the next 4 days
-RULE_FROM = dt.date(2026, 12, 25)                             # the first lists under that rule
+NO_REPEAT = int(os.environ.get("WA_NO_REPEAT_DAYS", "1"))     # user, 25 Dec 2026: a number given today is not given tomorrow, it may
+                                                              # come again on the third day (4 free days made the lists too small)
+GIVEN = "given yesterday" if NO_REPEAT == 1 else f"given in the last {NO_REPEAT} days"
+RULE_FROM = dt.date(2026, 12, 24)                             # numbers given from this day on; set to "today" when NO_REPEAT gets longer
 MAIL_TO = [x.strip() for x in os.environ.get("WA_MAIL_TO", "crm@sanchu.co.in").split(",") if x.strip()]
 MAIL_CC = [x.strip() for x in os.environ.get("WA_MAIL_CC", "keerthana@sanchu.co.in,shenbagaraj@sanchu.co.in").split(",") if x.strip()]
 STORE_SITE = os.environ.get("SP_CALLLOG_SITE_URL") or "https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in"
@@ -381,8 +383,7 @@ def split_equal(ranked, pace, last_sent, quota, today):
     ranked: unit -> its customers that may come, in order [(customer, lane, kind)]; pace: unit -> how many of its customers
     one list may use, so that a small unit has own customers in every list. Returns unit -> [(customer, lane, kind, source)]
     and the steps for the log. A unit without enough customers is filled from its city, then from the clinics with the most
-    left. In each step the longest without a message comes first (matters only until 29 Dec 2026, for numbers given before
-    RULE_FROM; after that every number that may come has been left alone for the full NO_REPEAT days)."""
+    left. In each step the longest without a message comes first. ranked holds only numbers the rule allows."""
     files, chosen, used, steps = {u: [] for u in ranked}, set(), defaultdict(int), []
 
     def free(d, gap, paced):
@@ -407,9 +408,9 @@ def split_equal(ranked, pace, last_sent, quota, today):
 
     for paced in (True, False):                 # over the pace only if a file is still short
         for src in ("own", "city", "other"):
-            for gap in range(NO_REPEAT, 0, -1):     # longest without a message first
+            for gap in range(max(3, NO_REPEAT), 0, -1):     # longest without a message first (more than 3, 2, 1 days)
                 fill(src, gap, paced)
-    for src in ("own", "city", "other"):        # a message yesterday (only possible until 25 Dec 2026): the last resort
+    for src in ("own", "city", "other"):        # a message yesterday: only if NO_REPEAT is 0
         fill(src, 0, False)
     return files, steps
 
@@ -418,7 +419,7 @@ def check_lists(files, blocked, other_list, recent, quota):
     """The user's rules, checked on the finished files. Any miss stops the run: nothing is stored or mailed."""
     phones = [x[0]["phone"] for u in files for x in files[u]]; ps = set(phones)
     miss = {"twice in the files": len(phones) - len(ps), "in today's other list": len(ps & other_list),
-            f"given in the last {NO_REPEAT} days": len(ps & recent), "DND / opted out / deceased / excluded": len(ps & set(blocked)),
+            GIVEN: len(ps & recent), "DND / opted out / deceased / excluded": len(ps & set(blocked)),
             "files with another count": sum(1 for v in files.values() if len(v) != quota),
             "not a valid mobile number": sum(1 for p in ps if not re.fullmatch(r"[6-9]\d{9}", p))}
     log.info("CHECK %d numbers in %d files of %d: %s", len(phones), len(files), quota, miss)
@@ -487,8 +488,7 @@ def main():
                 hist[p].add(d)
             (sent_today_other if back == 0 else recent).update(got)
     recent |= {p for p, ds in hist.items() if any(d >= RULE_FROM and 0 < (today - d).days <= NO_REPEAT for d in ds)}
-    log.info("history: %d sends in 30 days; held back: %d in today's other list, %d given in the last %d days (rule from %s)",
-             len(hrows), len(sent_today_other), len(recent), NO_REPEAT, RULE_FROM)
+    log.info("history: %d sends in 30 days; held back: %d in today's other list, %d %s", len(hrows), len(sent_today_other), len(recent), GIVEN)
 
     old = old_unit_map(h, drive)
     feats = []
@@ -522,7 +522,7 @@ def main():
         if f["phone"] in sent_today_other:
             why["in today's other list"] += 1; held[u][today] += 1; continue
         if f["phone"] in recent:
-            why[f"given in the last {NO_REPEAT} days"] += 1; held[u][last_sent[f["phone"]]] += 1; continue
+            why[GIVEN] += 1; held[u][last_sent[f["phone"]]] += 1; continue
         pool.append(f)
     log.info("may come now: %d; left out: %s", len(pool), dict(why))
     if sent_today_other:
@@ -554,8 +554,8 @@ def main():
         spends[f["unit"]].append(f["spend"] or 0)
     p90 = {u: sorted(v)[int(len(v) * 0.9)] if v else 0 for u, v in spends.items()}
 
-    # 24 Dec 2026 (user): every unit's file has the SAME count. 25 Dec 2026 (user): no number again within 4 days - so a list
-    # is as big as the customer base can keep up (about usable numbers / 10), at most TARGET.
+    # 24 Dec 2026 (user): every unit's file has the SAME count. 25 Dec 2026 (user): no number again within NO_REPEAT days - so
+    # a list is as big as the customer base can keep up, at most TARGET.
     lists_today, everyone = (2 if slot == "AM" else 1), defaultdict(int)
     for v in held.values():
         for d, n in v.items():
@@ -583,11 +583,10 @@ def main():
         log.info("filled from %-5s, no message in the last %d day(s)%s: %5d numbers", src, gap, "" if paced else ", over the pace", n)
     picked = [(f, c, k) for u in UNITS for f, c, k, _ in files[u]]
     check_lists(files, blocked, sent_today_other, recent, quota)
-    short = defaultdict(int)
+    again = defaultdict(int)
     for f, _, _ in picked:
-        if f["phone"] in last_sent and (today - last_sent[f["phone"]]).days <= NO_REPEAT:
-            short[(today - last_sent[f["phone"]]).days] += 1
-    log.info("total %d numbers; given before %s and back after fewer than %d days: %s", len(picked), RULE_FROM, NO_REPEAT + 1, dict(short) or "none")
+        again[(today - last_sent[f["phone"]]).days if f["phone"] in last_sent else 99] += 1
+    log.info("total %d numbers; days since their last message: %s", len(picked), {("never" if d == 99 else d): n for d, n in sorted(again.items())})
 
     src_n = {u: {k: sum(1 for x in files[u] if x[3] == k) for k in ("own", "city", "other")} for u in UNITS}
     cnt = defaultdict(lambda: defaultdict(int))
@@ -624,7 +623,7 @@ def main():
         s2.append([u, ", ".join(lanes[u]) or "-", len(files[u]), src_n[u]["own"], src_n[u]["city"], src_n[u]["other"]])
     s2.append(["Total", "", len(picked)])
     s2.append([]); s2.append(["Left out: DND / opted out, owners of a deceased pet, exclusion list, Bangalore, Koramangala, invalid numbers, "
-                              f"numbers in today's other list, numbers given in the last {NO_REPEAT} days (rule from {RULE_FROM:%d-%m-%Y})."])
+                              f"numbers in today's other list, numbers {GIVEN}."])
     s2.append(["Not in the camp calendar: Madurai, Coimbatore VOW and Madurai VOW use the Coimbatore lane, Valasaravakkam the Anna Nagar lane, Chennai VOW the Adyar lane."])
     s2.column_dimensions["A"].width = 18; s2.column_dimensions["B"].width = 24
     xp = OUT / xname; wb.save(xp)
@@ -672,8 +671,8 @@ def main():
                  + (f", other clinics {src_n[u]['other']:,}" if src_n[u]["other"] else "") + ")") for u in UNITS] + [
              "\nEvery file has the same count. The Unit column shows each customer's own clinic, also for the filled numbers.",
              "\nRemoved: DND and opted-out numbers, owners of a deceased pet, Bangalore customers.",
-             f"No number is in both of today's lists, and a number given today does not come again for {NO_REPEAT} days (rule from {RULE_FROM:%d %b %Y}).",
-             f"With this rule our customer base allows about {quota * len(UNITS):,} numbers per list.",
+             "No number is in both of today's lists. " + ("A number given today does not come tomorrow; it can come again on the third day."
+                 if NO_REPEAT == 1 else f"A number given today does not come again for {NO_REPEAT} days."),
              f"SharePoint copy: {link}", "\n- Sanchu Reports (automatic)"]
     msg.set_content("\n".join(lines))
     for u, un, up, n in unit_files:

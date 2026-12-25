@@ -2,7 +2,7 @@ name: WhatsApp camp data - lists at 9 AM and 6 PM
 
 # 17 Dec 2026. Builds a list of unique numbers per slot from the camp calendar (data/wa_camp_logic.xlsx), one Excel per
 # unit, stores them in SharePoint (Sanchu Reports/WhatsApp Camp/<date>/) and mails them to WA_MAIL_TO.
-# 25 Dec 2026: a number given today does not come again for 4 days, so a list has about 5,000 numbers.
+# 25 Dec 2026: 10,000 numbers a list; a number given today is not given tomorrow, it can come again on the third day.
 # AM: started by hub-catchup.yml (cron-job.org 8:00) and GitHub's timer; waits until 9:00 IST.
 # PM: started by wa-camp-evening.yml at 3:30 PM (which hub-catchup.yml starts at 10:00 AM); waits until 6:00 IST.
 #     Backup: GitHub's timers. They come 6 to 7 hours late (Dec 2026), so any run after 12 noon waits for 6:00 PM.
