@@ -11,13 +11,14 @@ Each run (SLOT = AM or PM):
      calendar). A date missing from the calendar uses the calendar row with the same day of the month.
   2. Customers come from VetBuddy billing in the database (vetbuddy.sales, 2019 onward). Unit = clinic of the
      customer's last bill (old bills without a clinic: the VetBuddy master workbooks, cached in SharePoint).
-  3. Lane customers first (round robin over the units), then fill-up lanes until 10,000 numbers:
-     DS13 (last visit 31-90 d), DS20 (consulted in 90 d), DS14 (91-180 d), DS15 (> 180 d).
+  3. One Excel file per unit, all with the same count (10,000 / 10 = 1,000 each). Lane customers first, then the
+     fill-up lanes DS13 (last visit 31-90 d), DS20 (consulted in 90 d), DS14 (91-180 d), DS15 (> 180 d), then any
+     customer. A small unit is filled from its city, then from other clinics - see split_equal().
   4. Never: DND / opted out / deceased / Call Desk exclusion list (calldesk.is_blocked), Bangalore customers,
-     invalid numbers, numbers already in today's other slot. Numbers sent in the last 3 days are skipped while
-     there are enough others (the gap is shortened to 2, 1, 0 days only if 10,000 cannot be reached).
-  5. The Excel goes to SharePoint (Sanchu Reports/WhatsApp Camp/<date>/) and by mail to WA_MAIL_TO.
-     A send history (last 30 days) is kept in SharePoint for the 3-day rule.
+     invalid numbers, numbers already in today's other slot. Customers without a message in the last 3 days come
+     first, then 2, then 1; yesterday's only when a unit has nobody else left at its pace.
+  5. The files go to SharePoint (Sanchu Reports/WhatsApp Camp/<date>/<AM|PM> by unit/), by mail to WA_MAIL_TO and to
+     the Camp Desk page (campdesk/). A send history (last 30 days) is kept in SharePoint.
 Logs: counts only (public repo).
 """
 import csv, datetime as dt, io, logging, os, re, smtplib, sys, time
@@ -271,6 +272,48 @@ def lane_sort_key(code, f, today):
     return -(f.get(k) or dt.date(2000, 1, 1)).toordinal()
 
 
+def split_equal(ranked, customers, last_sent, quota, today):
+    """The same count for every unit's file (user, 24 Dec 2026).
+
+    ranked: unit -> its usable customers in order [(customer, lane, kind)]; customers: unit -> all its customers, with
+    those already in today's other list. Returns unit -> [(customer, lane, kind, source)] and the steps for the log.
+    A unit without enough customers is filled from its city, then from the clinics with the most customers left.
+    Pace (25 Dec 2026): one list uses at most a quarter of a unit's customers = a message about every 2nd day. Without
+    it a small unit's morning file took everybody and the evening file had none of its own. Never twice on a day."""
+    pace = {u: -(-customers[u] // 4) for u in ranked}
+    files, chosen, used, steps = {u: [] for u in ranked}, set(), defaultdict(int), []
+
+    def free(d, gap, paced):
+        out = [x for x in ranked[d] if x[0]["phone"] not in chosen
+               and (x[0]["phone"] not in last_sent or (today - last_sent[x[0]["phone"]]).days > gap)]
+        return out[:max(0, pace[d] - used[d])] if paced else out
+
+    def fill(src, gap, paced):
+        before = len(chosen)
+        for u in ranked:
+            donors = [u] if src == "own" else [d for d in ranked if d != u and (CITY[d] == CITY[u]) == (src == "city")]
+            while donors and len(files[u]) < quota[u]:
+                left = {d: free(d, gap, paced) for d in donors}
+                d = max(donors, key=lambda d: len(left[d]))         # always from the clinic with the most left
+                if not left[d]:
+                    break
+                n = quota[u] - len(files[u])
+                for x in left[d][:n if src == "own" else min(n, 200)]:
+                    chosen.add(x[0]["phone"]); used[d] += 1; files[u].append((*x, src))
+        if len(chosen) > before:
+            steps.append((src, gap, paced, len(chosen) - before))
+
+    for gap in (3, 2, 1, 0):                    # own customers at the pace; one who had a message yesterday comes last
+        fill("own", gap, True)
+    for paced in (True, False):                 # then the city, then other clinics; over the pace only if still short
+        for src in ("city", "other") if paced else ("own", "city", "other"):
+            for gap in (3, 2, 1):
+                fill(src, gap, paced)
+    for src in ("own", "city", "other"):
+        fill(src, 0, False)
+    return files, steps
+
+
 # ------------------------------------------------------------------ main
 MAX_WAIT_MIN = 340      # a GitHub job may run 6 hours
 
@@ -334,7 +377,7 @@ def main():
                 feats.append(dict(zip(cols, row)))
     log.info("customers in billing: %d", len(feats))
 
-    pool, why = [], defaultdict(int)
+    pool, why, used_today = [], defaultdict(int), defaultdict(int)
     for f in feats:
         o = old.get(f["phone"])
         u = unit_name(f["db_unit"]) if f["db_unit"] else None
@@ -350,7 +393,7 @@ def main():
         if u not in UNITS:
             why["other / unknown unit"] += 1; continue
         if f["phone"] in sent_today_other:
-            why["already in today's other slot"] += 1; continue
+            why["already in today's other slot"] += 1; used_today[u] += 1; continue
         pool.append(f)
     log.info("eligible numbers: %d; left out: %s", len(pool), dict(why))
     yr = defaultdict(lambda: [0, 0])
@@ -377,11 +420,8 @@ def main():
     p90 = {u: sorted(v)[int(len(v) * 0.9)] if v else 0 for u, v in spends.items()}
 
     # 24 Dec 2026 (user): every unit's file has the SAME count (10,000 / 10 files = 1,000 each).
-    # Each unit's own queue = its lane customers first, then the fill-up lanes, then any other customer of the unit
-    # (most recent first). A unit without enough of its own is filled up: first from its city, then from the clinics
-    # with the most unused customers. No number twice on a day; a number used yesterday comes only as the last resort.
+    # Each unit's own queue = its lane customers first, then the fill-up lanes, then any other customer (most recent first).
     quota = {u: TARGET // len(UNITS) + (1 if i < TARGET % len(UNITS) else 0) for i, u in enumerate(UNITS)}
-    files, chosen = {u: [] for u in UNITS}, set()          # file unit -> [(customer, lane, kind, source)]
     ranked = {}
     for u in UNITS:
         mine, q, seen = [f for f in pool if f["unit"] == u], [], set()
@@ -396,35 +436,12 @@ def main():
                         seen.add(f["phone"]); q.append((f, c, kind))
         ranked[u] = q
     last_sent = {p: max(ds) for p, ds in hist.items() if ds}
-
-    def free(u, gap):   # this unit's customers not used yet and not sent in the last <gap> days
-        return [x for x in ranked[u] if x[0]["phone"] not in chosen
-                and (x[0]["phone"] not in last_sent or (today - last_sent[x[0]["phone"]]).days > gap)]
-
-    def take(u, items, src):
-        for f, c, k in items[:quota[u] - len(files[u])]:
-            chosen.add(f["phone"]); files[u].append((f, c, k, src))
-
-    def fill(src, gap):
-        for u in UNITS:
-            if src == "own":
-                take(u, free(u, gap), "own"); continue
-            donors = [d for d in UNITS if d != u and (CITY[d] == CITY[u]) == (src == "city")]
-            while len(files[u]) < quota[u] and donors:
-                left = {d: free(d, gap) for d in donors}
-                d = max(donors, key=lambda d: len(left[d]))
-                if not left[d]:
-                    break
-                take(u, left[d][:200], src)              # 200 at a time, always from the clinic with the most left
-
-    gap_used = 3
-    for src, gap in [(s_, g) for s_ in ("own", "city", "other") for g in (3, 2, 1)] + [("own", 0), ("city", 0), ("other", 0)]:
-        before = len(chosen); fill(src, gap)
-        if len(chosen) > before:
-            gap_used = min(gap_used, gap)
-            log.info("filled from %-5s, not sent in the last %d day(s): %5d numbers", src, gap, len(chosen) - before)
+    files, steps = split_equal(ranked, {u: len(ranked[u]) + used_today[u] for u in UNITS}, last_sent, quota, today)
+    for src, gap, paced, n in steps:
+        log.info("filled from %-5s, not sent in the last %d day(s)%s: %5d numbers", src, gap, "" if paced else ", over the pace", n)
     picked = [(f, c, k) for u in UNITS for f, c, k, _ in files[u]]
-    log.info("total %d numbers", len(picked))
+    again = sum(1 for f, _, _ in picked if last_sent.get(f["phone"]) == today - dt.timedelta(days=1))
+    log.info("total %d numbers, %d of them also had a message yesterday", len(picked), again)
 
     src_n = {u: {k: sum(1 for x in files[u] if x[3] == k) for k in ("own", "city", "other")} for u in UNITS}
     cnt = defaultdict(lambda: defaultdict(int))
@@ -460,8 +477,8 @@ def main():
     for u in UNITS:
         s2.append([u, ", ".join(lanes[u]) or "-", len(files[u]), src_n[u]["own"], src_n[u]["city"], src_n[u]["other"]])
     s2.append(["Total", "", len(picked)])
-    s2.append([]); s2.append(["Left out: DND / opted out / deceased / exclusion list, Bangalore, Koramangala, Palavakkam lane, invalid numbers, "
-                              f"numbers sent in the last {gap_used} day(s), numbers in today's other slot."])
+    s2.append([]); s2.append(["Left out: DND / opted out / deceased / exclusion list, Bangalore, Koramangala, invalid numbers, numbers in today's other list. "
+                              f"{again:,} numbers also had a message yesterday."])
     s2.append(["Not in the camp calendar: Madurai, Coimbatore VOW and Madurai VOW use the Coimbatore lane, Valasaravakkam the Anna Nagar lane, Chennai VOW the Adyar lane."])
     s2.column_dimensions["A"].width = 18; s2.column_dimensions["B"].width = 24
     xp = OUT / xname; wb.save(xp)
