@@ -4,6 +4,9 @@
   python tools/camp_portal.py check                  after publishing: sign in, list and download on the live page
   python tools/camp_portal.py clean                  delete published versions that are no longer live (they hold old lists)
   python tools/camp_portal.py logins <file>          save the logins file (for the encrypted pickup)
+  python tools/camp_portal.py set-login <text>       change a password (or add a login) in the logins file
+  python tools/camp_portal.py seal-login <key> <name>   makes that <text>: password from standard input, encrypted for the
+                                                     job ("inbox key" in its log), so it can be sent in the open
 
 The files come from SharePoint, where wa_camp.py puts them: Sanchu Reports/WhatsApp Camp/<date>/<AM|PM> by unit/.
 Logins come from "Portal logins.xlsx" in Sanchu Reports/WhatsApp Camp (made here the first time, with one login for all
@@ -11,7 +14,7 @@ units). Add, change or stop a login there; it counts from the next publish.
 The keys are derived from the SharePoint app secret and are given to Vercel only as settings of the published version.
 Logs: counts only (public repo).
 """
-import datetime as dt, hashlib, hmac, io, json, os, re, secrets, sys, time
+import base64, datetime as dt, hashlib, hmac, io, json, os, re, secrets, sys, time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -100,6 +103,52 @@ def hashed(l):
     return {"name": l["name"], "units": l["units"], "salt": salt.hex(), "hash": h.hex()}
 
 
+# ------------------------------------------------------------------ change a login without showing the password
+def _inbox():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    return X25519PrivateKey.from_private_bytes(bytes.fromhex(key("inbox")))
+
+
+def _login_key(private, other, sender, receiver):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(hashes.SHA256(), 32, None, b"camp desk login change v1" + sender + receiver).derive(
+        private.exchange(X25519PublicKey.from_public_bytes(other)))
+
+
+def seal_login(inbox_key, name, password):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    me, to, nonce = X25519PrivateKey.generate(), bytes.fromhex(inbox_key), os.urandom(12)
+    pub = me.public_key().public_bytes_raw()
+    box = AESGCM(_login_key(me, to, pub, to)).encrypt(nonce, json.dumps({"name": name, "password": password}).encode(), None)
+    return base64.urlsafe_b64encode(pub + nonce + box).decode()
+
+
+def open_login(text):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    b = base64.urlsafe_b64decode(text); me = _inbox()
+    k = _login_key(me, b[:32], b[:32], me.public_key().public_bytes_raw())
+    return json.loads(AESGCM(k).decrypt(b[32:44], b[44:], None))
+
+
+def set_login(text):
+    change = open_login(text); name, password = change["name"].strip(), change["password"].strip()
+    if not name or len(password) < 8:
+        raise SystemExit("not changed: a login needs a name and a password of 8 letters or more")
+    h, drive = W.sp(); read_logins(h, drive)                     # makes the file when it is missing
+    wb = openpyxl.load_workbook(io.BytesIO(W.sp_get(h, drive, LOGINS))); ws = wb.worksheets[0]
+    row = next((r for r in range(2, ws.max_row + 1) if str(ws.cell(r, 1).value or "").strip().lower() == name.lower()), None)
+    how = "password changed for 1 login"
+    if row is None:
+        row = next(r for r in range(2, ws.max_row + 2) if not ws.cell(r, 1).value); how = "1 login added (all units)"
+        ws.cell(row, 1, name); ws.cell(row, 3, "All"); ws.cell(row, 4, "Yes")
+    c = ws.cell(row, 2, password); c.number_format = "@"
+    p = W.OUT / "Portal logins.xlsx"; wb.save(p); W.sp_put(h, drive, p, LOGINS); p.unlink()
+    print(how)
+
+
 # ------------------------------------------------------------------ files
 def unit_files(h, drive, day):
     for slot in ("AM", "PM"):
@@ -129,6 +178,7 @@ def pack(site):
             code.update(p.relative_to(site).as_posix().encode() + p.read_bytes())
     mark = json.dumps([code.hexdigest(), day.isoformat(), logins, [(s, n, it["size"], it["lastModifiedDateTime"]) for s, _, n, _, it in found]])
     version = hmac.new(bytes.fromhex(key("version")), mark.encode(), hashlib.sha256).hexdigest()[:24]
+    print("inbox key:", _inbox().public_key().public_bytes_raw().hex())
     print(f"{day}: {len(found)} unit files ({', '.join(slots) or 'none yet'}), {len(logins)} login(s)")
     if os.environ.get("FORCE_PUBLISH") != "true" and live_version() == version:
         print("the live page already has these files - nothing to publish"); done(False); return
@@ -237,4 +287,6 @@ def clean():
 
 if __name__ == "__main__":
     {"pack": lambda: pack(sys.argv[2]), "check": check, "clean": clean,
-     "logins": lambda: Path(sys.argv[2]).write_bytes(W.sp_get(*W.sp(), LOGINS))}[sys.argv[1]]()
+     "logins": lambda: Path(sys.argv[2]).write_bytes(W.sp_get(*W.sp(), LOGINS)),
+     "set-login": lambda: set_login(sys.argv[2]),
+     "seal-login": lambda: print(seal_login(sys.argv[2], sys.argv[3], sys.stdin.read().strip()))}[sys.argv[1]]()

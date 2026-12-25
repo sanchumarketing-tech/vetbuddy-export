@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       force: {description: "Publish even if nothing changed", type: boolean, default: false}
+      login_change: {description: "Encrypted login change, made by tools/camp_portal.py seal-login", default: ""}
       logins_copy: {description: "Encrypted copy of the logins file on branch tmp-portal", type: boolean, default: false}
 
 permissions:
@@ -30,6 +31,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
       - run: pip install requests openpyxl "psycopg[binary]" cryptography
+      - name: Change a login
+        if: ${{ inputs.login_change != '' }}
+        env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          OUTPUT_DIR: ${{ runner.temp }}/campdesk
+          LOGIN_CHANGE: ${{ inputs.login_change }}
+        run: python tools/camp_portal.py set-login "$LOGIN_CHANGE"
       - name: Publish on Vercel
         env:
           SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
