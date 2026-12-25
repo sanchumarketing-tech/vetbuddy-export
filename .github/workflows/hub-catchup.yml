@@ -37,6 +37,14 @@ jobs:
         run: |   # waits until 9:00 IST; a slot already done is skipped
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/wa-camp.yml/dispatches" -f ref=main \
             -f 'inputs[slot]=AM' && echo "started wa-camp.yml" || echo "::warning::could not start wa-camp.yml"
+      - name: WhatsApp camp data (6 PM list) - evening starter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |   # 25-12-2026: only from the 10:00 run (a GitHub job can wait 6 hours at most)
+          if [ "$(TZ=Asia/Kolkata date +%H)" -ge 10 ]; then
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/wa-camp-evening.yml/dispatches" -f ref=main \
+              && echo "started wa-camp-evening.yml" || echo "::warning::could not start wa-camp-evening.yml"
+          else echo "the 10:00 run starts it"; fi
       - name: Warehouse sheet (3434 stock at 9 AM, mail by 10 AM)
         env:
           GH_TOKEN: ${{ github.token }}

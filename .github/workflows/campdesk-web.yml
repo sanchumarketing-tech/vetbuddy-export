@@ -1,0 +1,59 @@
+name: Camp Desk web page
+
+# 25 Dec 2026: the page where agents download the WhatsApp camp files, https://sanchu-campdesk.vercel.app (campdesk/).
+# wa-camp.yml publishes it after each list (9 AM and 6 PM). This one publishes it when the page's code changes, or by
+# hand - for example after a change in "Portal logins.xlsx" (SharePoint, Sanchu Reports/WhatsApp Camp).
+on:
+  push:
+    branches: [main]
+    paths: ["campdesk/**", "tools/camp_portal.py", "tools/camp_portal_publish.sh", ".github/workflows/campdesk-web.yml"]
+  workflow_dispatch:
+    inputs:
+      force: {description: "Publish even if nothing changed", type: boolean, default: false}
+      logins_copy: {description: "Encrypted copy of the logins file on branch tmp-portal", type: boolean, default: false}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: campdesk-web
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: pip install requests openpyxl "psycopg[binary]" cryptography
+      - name: Publish on Vercel
+        env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+          OUTPUT_DIR: ${{ runner.temp }}/campdesk
+          FORCE_PUBLISH: ${{ inputs.force && 'true' || '' }}
+        run: bash tools/camp_portal_publish.sh
+      - name: Logins file for pickup (encrypted)
+        if: ${{ !cancelled() && inputs.logins_copy }}
+        env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          OUTPUT_DIR: ${{ runner.temp }}/campdesk
+        run: |
+          python tools/camp_portal.py logins "$RUNNER_TEMP/logins.xlsx"
+          cd "$RUNNER_TEMP" && openssl rand -hex 32 > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in logins.xlsx -out export.bin -pass file:k.txt
+          openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/tools/export_pub.pem" -pkeyopt rsa_padding_mode:oaep -in k.txt -out key.enc
+          rm -f k.txt logins.xlsx; git init -q tmp && cp export.bin key.enc tmp/ && cd tmp
+          git add . && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm enc
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/tmp-portal

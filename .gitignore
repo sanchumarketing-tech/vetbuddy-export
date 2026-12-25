@@ -1,1 +1,4 @@
 __pycache__/
+
+# Camp Desk: the packed day files are built by the job, never committed
+campdesk/api/_data/

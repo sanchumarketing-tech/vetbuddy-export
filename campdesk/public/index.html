@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex" />
+<title>Camp Desk - Sanchu Animal Hospital</title>
+<link rel="icon" type="image/png" href="/icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700&family=Mukta:wght@400;500;600;700&display=swap">
+<style>
+  /* same family as PawDesk: colours from the hospital logo, Baloo 2 + Mukta.
+     The one bold thing here: the morning file is a day sky, the evening file a night sky. */
+  :root { --brand:#1d71b9; --deep:#123f6b; --ink:#16283a; --mute:#52667a; --line:#c9d8e6; --bg:#eef4f9; --card:#fff; --red:#c01340;
+          --day:#ffe7ae; --sun:#ffc23d; --moon:#ffe7ae;
+          --display:"Baloo 2","Mukta",system-ui,sans-serif; --body:"Mukta",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:400 17px/1.5 var(--body); color:var(--ink); background:var(--bg); }
+  button, input, select { font:inherit; color:inherit; }
+  :focus-visible { outline:3px solid var(--brand); outline-offset:3px; }
+  .top { background:var(--card); border-bottom:1px solid var(--line); }
+  .top > div { max-width:800px; margin:0 auto; padding:10px 20px; display:flex; align-items:center; gap:16px; }
+  .top img { height:44px; width:auto; display:block; }
+  .who { margin-left:auto; display:flex; align-items:baseline; gap:14px; font-size:15px; color:var(--mute); }
+  .link { background:none; border:0; padding:4px 0; color:var(--brand); font-weight:600; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  main { max-width:800px; margin:0 auto; padding:36px 20px 64px; }
+  h1 { font:700 34px/1.15 var(--display); margin:0; color:var(--deep); }
+  .theme { margin:4px 0 0; color:var(--mute); max-width:62ch; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  .field { width:100%; height:54px; padding:0 16px; background-color:var(--card); border:1.5px solid #8ba6bf; border-radius:10px; }
+  select.field { appearance:none; padding-right:48px; font:600 20px/1 var(--display); cursor:pointer;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='10' fill='none' stroke='%231d71b9' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 18px center; }
+
+  .pick { margin:30px 0 22px; }
+  .hint { color:var(--mute); margin:0; }
+  .slots { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .slot { position:relative; overflow:hidden; display:flex; flex-direction:column; min-height:232px; padding:20px 22px 22px; border-radius:18px; text-decoration:none; color:var(--ink); }
+  .slot h2 { font:700 25px/1.2 var(--display); margin:0; }
+  .slot p { margin:2px 0 0; position:relative; }
+  .slot .n { font:600 19px/1.4 var(--display); }
+  .slot .small { font-size:15px; line-height:1.4; max-width:30ch; }
+  .slot .get { margin-top:auto; align-self:flex-start; position:relative; font-weight:700; padding:11px 20px; border-radius:10px; }
+  .slot .done { font-size:15px; margin-top:8px; }
+  .slot i { position:absolute; border-radius:50%; }
+  .slot.wait { background:transparent; border:2px dashed #a9bfd2; color:var(--mute); padding:18px 20px 20px; }
+  .slot.wait h2 { color:var(--ink); }
+  .day { background:var(--day); }
+  .day i { width:150px; height:150px; right:-42px; bottom:-58px; background:var(--sun); }
+  .day .get { background:var(--deep); color:#fff; }
+  .night { background:var(--deep); color:#fff; }
+  .night i { width:66px; height:66px; right:26px; top:22px; box-shadow:inset -17px 5px 0 0 var(--moon); transform:rotate(-12deg); }
+  .night .get { background:#fff; color:var(--deep); }
+  .slot:focus-visible { outline-offset:4px; }
+  a.slot:hover .get { text-decoration:underline; text-underline-offset:4px; }
+  a.slot:active { transform:translateY(1px); }
+
+  .signin { max-width:400px; }
+  .signin h1 { margin-bottom:4px; }
+  .signin form { margin-top:26px; display:grid; gap:18px; }
+  .signin .show { display:flex; align-items:center; gap:9px; font-weight:400; margin:-6px 0 0; cursor:pointer; }
+  .signin .show input { width:18px; height:18px; accent-color:var(--brand); }
+  .go { height:54px; border:0; border-radius:10px; background:var(--brand); color:#fff; font-weight:700; font-size:18px; cursor:pointer; }
+  .go:hover { background:var(--deep); } .go:disabled { opacity:.6; cursor:default; }
+  .bad { margin:0; color:var(--red); font-weight:600; }
+  @media (max-width:640px) {
+    main { padding-top:26px; } h1 { font-size:29px; } .slots { grid-template-columns:1fr; } .slot { min-height:196px; } .slot.wait { min-height:0; }
+    .top img { height:36px; } .who span { display:none; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><div>
+  <img src="/logo.png" alt="Sanchu Animal Hospital" width="137" height="44">
+  <div class="who" id="who" hidden><span id="name"></span><button class="link" id="out" type="button">Sign out</button></div>
+</div></header>
+
+<main>
+  <section class="signin" id="signin" hidden>
+    <h1>Camp Desk</h1>
+    <p class="hint">Sign in to download today's WhatsApp numbers.</p>
+    <form id="form">
+      <div><label for="user">Login name</label><input class="field" id="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+      <div><label for="password">Password</label><input class="field" id="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required></div>
+      <label class="show"><input type="checkbox" id="show"> Show password</label>
+      <p class="bad" id="bad" role="alert" hidden></p>
+      <button class="go" id="go">Sign in</button>
+    </form>
+  </section>
+
+  <section id="desk" hidden>
+    <h1 id="date"></h1>
+    <p class="theme" id="theme"></p>
+    <div class="pick">
+      <label for="unit">Unit</label>
+      <select class="field" id="unit"></select>
+    </div>
+    <p class="bad" id="offline" role="status" hidden></p>
+    <p class="hint" id="hint">Its morning and evening files show here.</p>
+    <div class="slots" id="slots" aria-live="polite" hidden></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SLOTS = {
+  AM: { title: "Morning", sky: "day", comes: "Comes at 9:00 AM", late: "Not here yet. It usually comes by 9:10 AM. This page checks every minute.", due: 9 * 60 + 12 },
+  PM: { title: "Evening", sky: "night", comes: "Comes after 6:00 PM", late: "Not here yet. It usually comes by 6:10 PM. This page checks every minute.", due: 18 * 60 + 12 },
+};
+const IST = "Asia/Kolkata";
+let data = null, unit = "";
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.filter((k) => k !== null && k !== undefined));
+  return e;
+}
+
+// which files were already downloaded on this computer today (only a reminder for the person)
+const doneKey = () => "campdesk." + data.day;
+function done() { try { return JSON.parse(localStorage.getItem(doneKey())) || {}; } catch { return {}; } }
+function markDone(id) {
+  try {
+    const d = done(); d[id] = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: IST }).format(new Date()).toUpperCase();
+    for (const k of Object.keys(localStorage)) if (k.startsWith("campdesk.") && k !== doneKey()) localStorage.removeItem(k);
+    localStorage.setItem(doneKey(), JSON.stringify(d));
+  } catch { /* private window: no reminder, the download still works */ }
+}
+
+function minutesNow() {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: IST }).format(new Date()).split(":").map(Number);
+  return h * 60 + m + (h < 6 ? 24 * 60 : 0);        // after midnight it is still the same camp day until 6 AM
+}
+
+function panel(slot) {
+  const s = SLOTS[slot], f = data.files.find((x) => x.unit === unit && x.slot === slot);
+  if (!f) return el("div", { className: "slot wait" }, el("h2", { textContent: s.title }),
+    el("p", { className: "small", textContent: minutesNow() > s.due ? s.late : s.comes }));
+  const at = done()[f.id];
+  const a = el("a", { className: "slot " + s.sky, href: "/api/download?id=" + encodeURIComponent(f.id) },
+    el("i"), el("h2", { textContent: s.title }),
+    el("p", { className: "n", textContent: f.count.toLocaleString("en-IN") + " numbers" }),
+    f.other ? el("p", { className: "small", textContent: f.other.toLocaleString("en-IN") + " of them are customers of other clinics. See the Unit column in the file." }) : null,
+    el("span", { className: "get", textContent: "Download Excel" }),
+    at ? el("p", { className: "done", textContent: "Downloaded at " + at }) : null);
+  a.addEventListener("click", () => { markDone(f.id); setTimeout(draw, 300); });
+  return a;
+}
+
+function draw() {
+  $("date").textContent = new Date(data.day + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  $("theme").textContent = data.themes.AM || data.themes.PM;
+  $("name").textContent = data.user;
+  const got = done(), newest = data.files.some((f) => f.slot === "PM") ? "PM" : "AM";
+  const options = data.units.map((u) => {
+    const f = data.files.find((x) => x.unit === u && x.slot === newest);
+    return new Option((f && got[f.id] ? "\u2713 " : "") + u, u);
+  });
+  if (data.units.length === 1) unit = data.units[0];
+  else options.unshift(new Option("Choose a unit", ""));
+  if (!data.units.includes(unit)) unit = "";
+  $("unit").replaceChildren(...options);
+  $("unit").value = unit;
+  $("hint").hidden = !!unit;
+  $("slots").hidden = !unit;
+  if (unit) $("slots").replaceChildren(panel("AM"), panel("PM"));
+}
+
+function show(view) {
+  $("signin").hidden = view !== "signin";
+  $("desk").hidden = $("who").hidden = view !== "desk";
+}
+
+async function load() {
+  let r;
+  try { r = await fetch("/api/files", { credentials: "same-origin", cache: "no-store" }); } catch { r = null; }
+  if (r && r.status === 401) { data = null; show("signin"); return; }
+  const ok = r && r.ok;
+  if (ok) data = await r.json();
+  if (!data) { show("desk"); $("hint").hidden = true; }
+  $("offline").hidden = !!ok;
+  $("offline").textContent = ok ? "" : "The page could not reach the server. Check the internet connection; it tries again every minute.";
+  if (data) { show("desk"); draw(); }
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("bad").hidden = true; $("go").disabled = true; $("go").textContent = "Signing in";
+  let message = "The page could not reach the server. Check the internet connection and try again.";
+  try {
+    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user: $("user").value, password: $("password").value }) });
+    const j = await r.json().catch(() => ({}));
+    message = r.ok ? "" : j.message || "Sign-in failed. Try again.";
+  } catch { /* keeps the connection message */ }
+  $("go").disabled = false; $("go").textContent = "Sign in";
+  if (message) { $("bad").textContent = message; $("bad").hidden = false; return; }
+  $("password").value = "";
+  load();
+});
+$("show").addEventListener("change", (e) => { $("password").type = e.target.checked ? "text" : "password"; });
+$("unit").addEventListener("change", (e) => { unit = e.target.value; draw(); });
+$("out").addEventListener("click", async () => { await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {}); data = null; unit = ""; show("signin"); });
+setInterval(() => { if (data && !document.hidden && document.activeElement !== $("unit")) load(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (data && !document.hidden) load(); });
+load();
+</script>
+</body>
+</html>

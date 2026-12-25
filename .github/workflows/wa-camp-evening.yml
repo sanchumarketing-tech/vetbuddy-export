@@ -1,0 +1,28 @@
+name: WhatsApp camp - evening starter
+
+# 25 Dec 2026: GitHub's own timers come 6 to 7 hours late, so the 6 PM list needs a sure start.
+# hub-catchup.yml (cron-job.org, 10:00 AM IST) starts this; it sleeps until 3:30 PM and starts the evening list,
+# which waits until 6:00 PM itself. Two steps because one GitHub job can run 6 hours at most.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: wa-camp-evening
+  cancel-in-progress: true
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$(( $(TZ=Asia/Kolkata date -d "today 15:30" +%s) - $(date +%s) ))
+          if [ "$left" -gt 20400 ]; then echo "::error::started too early (before 9:50 AM IST)"; exit 1; fi
+          if [ "$left" -gt 0 ]; then echo "waiting $((left / 60)) minutes, until 3:30 PM IST"; sleep "$left"; fi
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/wa-camp.yml/dispatches" -f ref=main -f 'inputs[slot]=PM'
+          echo "started the evening list (waits until 6:00 PM IST)"

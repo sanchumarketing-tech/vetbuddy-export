@@ -272,17 +272,26 @@ def lane_sort_key(code, f, today):
 
 
 # ------------------------------------------------------------------ main
+MAX_WAIT_MIN = 340      # a GitHub job may run 6 hours
+
+
 def wait_until(hhmm):
-    if hhmm:
-        now = dt.datetime.now(IST); hh, mm = map(int, hhmm.split(":"))
-        t = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if now < t:
-            log.info("waiting until %s IST", hhmm); time.sleep((t - now).total_seconds())
+    """Sleep until hh:mm IST. False = more than MAX_WAIT_MIN away: this run stops and a later one does the list."""
+    now = dt.datetime.now(IST); hh, mm = map(int, hhmm.split(":"))
+    left = (now.replace(hour=hh, minute=mm, second=0, microsecond=0) - now).total_seconds()
+    if left > MAX_WAIT_MIN * 60:
+        log.info("%s IST is %.1f hours away - a later run does it", hhmm, left / 3600); return False
+    if left > 0:
+        log.info("waiting until %s IST", hhmm); time.sleep(left)
+    return True
 
 
 def main():
-    slot = os.environ.get("SLOT", "").upper() or ("AM" if dt.datetime.now(IST).hour < 14 else "PM")
-    wait_until(os.environ.get("WAIT_UNTIL", "") or ("09:00" if slot == "AM" else "18:00") if os.environ.get("WAIT", "1") == "1" else "")
+    # 25 Dec 2026: GitHub's timers come 6 to 7 hours late, so a run after 12 noon is for the evening list
+    slot = os.environ.get("SLOT", "").upper() or ("AM" if dt.datetime.now(IST).hour < 12 else "PM")
+    at = os.environ.get("WAIT_UNTIL", "") or ("09:00" if slot == "AM" else "18:00")
+    if os.environ.get("WAIT", "1") == "1" and not wait_until(at):
+        return
     now = dt.datetime.now(IST); today = now.date()
     dry = os.environ.get("DRY", "").lower() in ("1", "true")
     h, drive = sp()

@@ -3,7 +3,9 @@ name: WhatsApp camp data - 10,000 numbers at 9 AM and 6 PM
 # 17 Dec 2026. Builds 10,000 unique numbers per slot from the camp calendar (data/wa_camp_logic.xlsx) for the 7 units,
 # stores the Excel in SharePoint (Sanchu Reports/WhatsApp Camp/<date>/) and mails it to WA_MAIL_TO.
 # AM: started by hub-catchup.yml (cron-job.org 8:00) and GitHub's timer; waits until 9:00 IST.
-# PM: GitHub's timer at 5:20 / 5:50 PM IST (waits until 6:00) with later backups. A slot already done is skipped.
+# PM: started by wa-camp-evening.yml at 3:30 PM (which hub-catchup.yml starts at 10:00 AM); waits until 6:00 IST.
+#     Backup: GitHub's timers. They come 6 to 7 hours late (Dec 2026), so any run after 12 noon waits for 6:00 PM.
+# A slot already done is skipped. After the mail, the unit files go to the Camp Desk page (campdesk/).
 on:
   workflow_dispatch:
     inputs:
@@ -30,12 +32,12 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 355        # may wait for hours for 9:00 / 18:00
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install requests openpyxl "psycopg[binary]"
+      - run: pip install requests openpyxl "psycopg[binary]" cryptography
       - env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
@@ -57,6 +59,17 @@ jobs:
           DRY: ${{ inputs.dry && 'true' || '' }}
           FORCE: ${{ inputs.force && 'true' || '' }}
         run: if [ "${{ inputs.resend }}" = "true" ]; then python tools/wa_resend.py; else python wa_camp.py; fi
+      - name: Camp Desk (download page) - publish the unit files
+        if: ${{ !cancelled() && !inputs.dry }}      # publishes only when the page does not have the files yet
+        env:
+          SP_TENANT_ID: ${{ secrets.SP_TENANT_ID }}
+          SP_CLIENT_ID: ${{ secrets.SP_CLIENT_ID }}
+          SP_CLIENT_SECRET: ${{ secrets.SP_CLIENT_SECRET }}
+          SP_CALLLOG_SITE_URL: ${{ vars.SP_CALLLOG_SITE_URL || 'https://sanchuhospital-my.sharepoint.com/personal/sanchureports_sanchu_co_in' }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+          OUTPUT_DIR: ${{ runner.temp }}/campdesk
+        run: bash tools/camp_portal_publish.sh
       - if: always() && inputs.export
         run: |
           cd "${{ runner.temp }}/wa" && ls *.xlsx >/dev/null 2>&1 || exit 0
