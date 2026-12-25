@@ -208,9 +208,16 @@ select case when reason = 'dnd' then 'DND / opted out' else 'exclusion list' end
 union select 'DND / opted out', right(regexp_replace(phone, '\D', '', 'g'), 10) from calldesk.queue where outcome = 'dnd'
 union select 'deceased pet', right(regexp_replace(phone, '\D', '', 'g'), 10) from calldesk.deceased_map
 union select 'deceased pet', right(regexp_replace(phone, '\D', '', 'g'), 10) from calldesk.deceased_marked where phone is not null
+union select case when t ~* @dead then 'deceased pet' else 'DND / opted out' end, right(regexp_replace(phone, '\D', '', 'g'), 10)
+      from (select phone, concat_ws(' ', note, try_note) t from calldesk.queue where coalesce(note, try_note) is not null
+            union all select phone, concat_ws(' ', disposition, notes) from calldesk.calls where coalesce(disposition, notes) is not null
+            union all select phone, cancel_reason from calldesk.appointments where cancel_reason is not null) x
+      where t ~* @dead or t ~* @dnd       -- agents' notes: "pet passed away", "don't call"
 union select 'deceased pet', s.p from s join d on d.pet_id = s.pid
 union select 'deceased pet', s.p from s join d on d.c = s.c and d.n = s.n where d.c <> '' and d.n <> ''
 """
+BLOCK_SQL = BLOCK_SQL.replace("@dead", r"'\m(deceased|expired|expried|passed ?away|died|dead|demise|death|euthan\w*)\M'").replace(
+    "@dnd", r"'\mdnd\M|do ?n.?o?t (call|disturb|contact|message|msg)|stop (calling|call|messag|msg|sending)|not to (call|disturb|message)|unsubscribe|opt(ed)? ?out'")
 DND_FILES = [("https://sanchuhospital-my.sharepoint.com/personal/keerthana_sanchu_co_in", "DND Report.xlsx"),
              ("https://sanchuhospital-my.sharepoint.com/personal/keerthana_sanchu_co_in", "DND Customers Data.xlsx")]
 
@@ -255,6 +262,18 @@ def dnd_files(h, drive, dry):
         lp = OUT / "dnd_files.tsv"; lp.write_text("".join(f"{b}\t{p}\n" for b in got for p in sorted(got[b])))
         sp_put(h, drive, lp, path); lp.unlink()
     return set().union(*got.values())
+
+
+def blocked_numbers(h, drive, cur, dry=False):
+    """phone -> why it may never come (every source, read at each run)."""
+    cur.execute(BLOCK_SQL)
+    out = {}
+    for kind, ph in cur.fetchall():
+        if kind != "exclusion list" or ph not in out:
+            out[ph] = kind
+    for ph in dnd_files(h, drive, dry):
+        out.setdefault(ph, "DND / opted out (only in the DND files)")
+    return out
 
 
 def list_numbers(h, drive, day, slot):
@@ -362,7 +381,8 @@ def split_equal(ranked, pace, last_sent, quota, today):
     ranked: unit -> its customers that may come, in order [(customer, lane, kind)]; pace: unit -> how many of its customers
     one list may use, so that a small unit has own customers in every list. Returns unit -> [(customer, lane, kind, source)]
     and the steps for the log. A unit without enough customers is filled from its city, then from the clinics with the most
-    left. Longest without a message comes first (matters only until 29 Dec 2026, for numbers given before RULE_FROM)."""
+    left. In each step the longest without a message comes first (matters only until 29 Dec 2026, for numbers given before
+    RULE_FROM; after that every number that may come has been left alone for the full NO_REPEAT days)."""
     files, chosen, used, steps = {u: [] for u in ranked}, set(), defaultdict(int), []
 
     def free(d, gap, paced):
@@ -385,10 +405,12 @@ def split_equal(ranked, pace, last_sent, quota, today):
         if len(chosen) > before:
             steps.append((src, gap, paced, len(chosen) - before))
 
-    for gap in range(NO_REPEAT, -1, -1):        # longest without a message first
-        for paced in (True, False):             # over the pace only if a file is still short
-            for src in ("own", "city", "other"):
+    for paced in (True, False):                 # over the pace only if a file is still short
+        for src in ("own", "city", "other"):
+            for gap in range(NO_REPEAT, 0, -1):     # longest without a message first
                 fill(src, gap, paced)
+    for src in ("own", "city", "other"):        # a message yesterday (only possible until 25 Dec 2026): the last resort
+        fill(src, 0, False)
     return files, steps
 
 
@@ -478,13 +500,7 @@ def main():
             cols = [c.name for c in cur.description]
             for row in cur:
                 feats.append(dict(zip(cols, row)))
-            cur.execute(BLOCK_SQL)
-            blocked = {}
-            for kind, ph in cur.fetchall():
-                if kind != "exclusion list" or ph not in blocked:
-                    blocked[ph] = kind
-    for ph in dnd_files(h, drive, dry):
-        blocked.setdefault(ph, "DND / opted out (only in the DND files)")
+            blocked = blocked_numbers(h, drive, cur, dry)
     log.info("customers in billing: %d; numbers on a DND / deceased / exclusion list: %d", len(feats), len(blocked))
 
     last_sent = {p: max(ds) for p, ds in hist.items() if ds}
